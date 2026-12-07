@@ -179,29 +179,31 @@ function saveAdj(){
 }
 
 /* ---------- deudas ---------- */
-function debtForm(L){
+function debtForm(L, kind){
   const isNew = !L;
   if(L){
     L = JSON.parse(JSON.stringify(L)); L.mode ||= 'full';
     if(L.mode === 'simple'){ const li = loanInfo(debtById(L.id)); L.left = li.left || L.left; L.next = li.next || L.next; }
-  } else L = {mode: 'simple', kind: 'financiacion', n: '', who: '', cuota: '', left: '', next: addM(today(), 1), tin: '', last: '', P: '', nm: '', first: addM(today(), 1), acc: (mainAcc() || {}).id, kw: ''};
+  } else L = {mode: 'simple', kind: kind || 'financiacion', n: '', who: '', cuota: '', left: '', next: addM(today(), 1), tin: '', last: '', P: '', nm: '', first: addM(today(), 1), acc: (mainAcc() || {}).id, kw: ''};
   FORM = {kind: 'debt', isNew, L};
   openSheet({title: isNew ? 'Nueva deuda' : 'Editar ' + esc(L.n), body: debtBody(), foot: `${isNew ? '' : '<button class="btn ghost danger" data-act="debt-del">Borrar</button>'}<span class="sp"></span><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="debt-save">Guardar</button>`});
 }
 function debtBody(){
   const L = FORM.L, simple = L.mode === 'simple';
   const common = `<div class="row"><label class="field"><span>Nombre</span><input class="inp" id="d-n" value="${esc(L.n)}" placeholder="p. ej. Financiación del móvil" autofocus data-on="debt-prev"></label>
-    <label class="field"><span>Tipo</span><select class="inp" id="d-kind">${Object.entries(DEBT_KINDS).map(([k, n]) => `<option value="${k}" ${L.kind === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
+    <label class="field"><span>Tipo</span><select class="inp" id="d-kind">${kindOptions(L.kind)}</select></label></div>`;
   const simpleF = `<div class="row3"><label class="field"><span>Cuota al mes</span><input class="inp num" style="font-size:18px" id="d-cuota" inputmode="decimal" value="${L.cuota ? String(L.cuota).replace('.', ',') : ''}" placeholder="0,00" data-on="debt-prev"></label>
     <label class="field"><span>Cuotas que te quedan</span><input class="inp num" style="font-size:18px" id="d-left" type="number" min="1" value="${L.left || ''}" placeholder="0" data-on="debt-prev"></label>
-    <label class="field"><span>Próxima cuota</span><input class="inp" type="date" id="d-next" value="${L.next || ''}" data-on="debt-prev"></label></div>
+    <label class="field"><span>Próxima cuota</span><input class="inp" type="date" id="d-next" value="${L.next || ''}" data-on="debt-date"></label></div>
+    <label class="field"><span>Se paga</span><select class="inp" id="d-pday" data-on="debt-pday">${pdayOptions(L.pday, L.next)}</select><span class="hint">Si es el último día del mes, la cuota cae el 31, el 30 o el 28 según el mes.</span></label>
     <details class="more" ${L.tin || L.last ? 'open' : ''}><summary>Más datos (opcional)</summary>
     <div class="row" style="margin-top:8px"><label class="field"><span>TIN %</span><input class="inp" id="d-tin" inputmode="decimal" value="${L.tin || ''}" placeholder="si lo sabes" data-on="debt-prev"><span class="hint">Con el TIN calculo cuánto es capital y cuánto intereses, y cuánto ahorras si adelantas.</span></label>
     <label class="field"><span>Última cuota distinta</span><input class="inp" id="d-last" inputmode="decimal" value="${L.last || ''}" placeholder="p. ej. cuota final del coche" data-on="debt-prev"><span class="hint">Para financiaciones con cuota final (valor futuro garantizado).</span></label></div></details>`;
   const fullF = `<div class="row3"><label class="field"><span>Importe financiado</span><input class="inp" id="d-P" inputmode="decimal" value="${L.P || ''}" data-on="debt-prev"></label>
     <label class="field"><span>TIN %</span><input class="inp" id="d-tin" inputmode="decimal" value="${L.tin ?? ''}" placeholder="0 si es sin intereses" data-on="debt-prev"></label>
     <label class="field"><span>Plazo (meses)</span><input class="inp" id="d-nm" type="number" min="1" value="${L.nm || ''}" data-on="debt-prev"></label></div>
-    <div class="row"><label class="field"><span>Fecha de la primera cuota</span><input class="inp" type="date" id="d-first" value="${L.first || ''}" data-on="debt-prev"></label>
+    <div class="row3"><label class="field"><span>Fecha de la primera cuota</span><input class="inp" type="date" id="d-first" value="${L.first || ''}" data-on="debt-date"></label>
+    <label class="field"><span>Se paga</span><select class="inp" id="d-pday" data-on="debt-pday">${pdayOptions(L.pday, L.first)}</select></label>
     <label class="field"><span>Cuota (si la sabes)</span><input class="inp" id="d-fcuota" inputmode="decimal" value="${L.cuota || ''}" placeholder="se calcula sola" data-on="debt-prev"></label></div>
     <details class="more" ${L.pend ? 'open' : ''}><summary>Sé el capital que me queda</summary>
     <div class="row" style="margin-top:8px"><label class="field"><span>Capital pendiente</span><input class="inp" id="d-pb" inputmode="decimal" value="${L.pend ? L.pend.b : ''}" data-on="debt-prev"></label><label class="field"><span>A fecha de</span><input class="inp" type="date" id="d-pd" value="${L.pend ? L.pend.d : today()}" data-on="debt-prev"></label></div></details>`;
@@ -217,12 +219,13 @@ function readDebtForm(){
   if(!el || !$('#d-n', el)) return L;
   L.n = val('#d-n').trim(); L.kind = val('#d-kind'); L.who = val('#d-who').trim(); L.acc = val('#d-acc'); L.kw = norm(val('#d-kw'));
   L.tin = numVal('#d-tin') || 0;
-  if(L.mode === 'simple'){ L.cuota = numVal('#d-cuota') || 0; L.left = +val('#d-left') || 0; L.next = val('#d-next') || addM(today(), 1); L.last = numVal('#d-last') || 0; }
-  else { L.P = numVal('#d-P') || 0; L.nm = +val('#d-nm') || 0; L.first = val('#d-first') || addM(today(), 1); L.cuota = numVal('#d-fcuota') || 0; const pb = numVal('#d-pb'); L.pend = pb > 0 ? {b: pb, d: val('#d-pd') || today()} : null; }
+  const pd = val('#d-pday'); L.pday = pd === 'last' ? 'last' : (+pd || null);
+  if(L.mode === 'simple'){ L.cuota = numVal('#d-cuota') || 0; L.left = +val('#d-left') || 0; L.next = fitDay(val('#d-next') || addM(today(), 1), L.pday); L.last = numVal('#d-last') || 0; }
+  else { L.P = numVal('#d-P') || 0; L.nm = +val('#d-nm') || 0; L.first = fitDay(val('#d-first') || addM(today(), 1), L.pday); L.cuota = numVal('#d-fcuota') || 0; const pb = numVal('#d-pb'); L.pend = pb > 0 ? {b: pb, d: val('#d-pd') || today()} : null; }
   return L;
 }
 function debtObj(F){
-  const base = {id: F.id || uid(), n: F.n, kind: F.kind, who: F.who, tin: F.tin, extra: F.extra || [], acc: F.acc, kw: F.kw, mode: F.mode};
+  const base = {id: F.id || uid(), n: F.n, kind: F.kind, who: F.who, tin: F.tin, extra: F.extra || [], acc: F.acc, kw: F.kw, mode: F.mode, pday: F.pday || null};
   return F.mode === 'simple' ? Object.assign(base, {cuota: F.cuota, left: F.left, next: F.next, last: F.last, d0: today()})
     : Object.assign(base, {P: F.P, nm: F.nm, first: F.first, cuota: F.cuota, pend: F.pend});
 }
@@ -239,9 +242,9 @@ function debtPreview(){
   const li = loanInfo(L), totalLeft = sum(li.rows.filter(r => r.c && r.d >= today()), r => r.c);
   for(const k of Object.keys(CACHE)) if(k.includes(L.id)) delete CACHE[k];
   if(li.stuck) return '<span class="neg">Con esa cuota los intereses no se cubren nunca.</span>';
-  if(F.mode === 'simple') return `Te quedan <b>${li.left} cuotas</b>: <b>${fmt(totalLeft)}</b> por pagar. Terminas en <b>${li.end ? monthLong(li.end) : '—'}</b>.` +
+  if(F.mode === 'simple') return `Te quedan <b>${li.left} cuotas</b>, que se pagan ${pdayTxt(L.pday, L.next)}: <b>${fmt(totalLeft)}</b> por pagar. La próxima, el <b>${li.next ? dateY(li.next) : '—'}</b>; terminas en <b>${li.end ? monthLong(li.end) : '—'}</b>.` +
     (F.tin ? ` De eso, <b>${fmt0(li.bal)}</b> es capital y <b class="neg">${fmt0(li.intLeft)}</b> intereses.` : ' Sin TIN, cuento como deuda todo lo que te queda por pagar.');
-  return `Cuota <b>${fmt(li.cuota || loanSched(L).C)}</b> · pendiente hoy <b>${fmt(li.bal)}</b> · termina en <b>${li.end ? monthLong(li.end) : '—'}</b> · intereses por pagar <b>${fmt0(li.intLeft)}</b>`;
+  return `Se paga ${pdayTxt(L.pday, L.first)}. Cuota <b>${fmt(li.cuota || loanSched(L).C)}</b> · pendiente hoy <b>${fmt(li.bal)}</b> · termina en <b>${li.end ? monthLong(li.end) : '—'}</b> · intereses por pagar <b>${fmt0(li.intLeft)}</b>`;
 }
 function saveDebt(){
   const F = readDebtForm();
@@ -300,7 +303,9 @@ function recBody(){
   <label class="field"><span>Nombre</span><input class="inp" id="r-n" value="${esc(r.n)}" placeholder="${r.k === 'i' ? 'p. ej. Nómina' : 'p. ej. Alquiler, Spotify, seguro del coche'}" autofocus></label>
   <div class="row"><label class="field"><span>Importe</span><input class="inp num" style="font-size:18px" id="r-a" inputmode="decimal" value="${r.a ? String(r.a).replace('.', ',') : ''}"></label>
   <label class="field"><span>Frecuencia</span><select class="inp" id="r-f">${Object.entries(FREQ).map(([k, n]) => `<option value="${k}" ${+r.f === +k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
-  <div class="row"><label class="field"><span>Próximo cargo</span><input class="inp" type="date" id="r-d" value="${next || r.d0}"><span class="hint">${r.k === 'i' ? 'Día en que cobras.' : 'Si ya se cobró este mes, pon el siguiente.'}</span></label>
+  <div class="row"><label class="field"><span>${r.k === 'i' ? 'Próximo cobro' : 'Próximo cargo'}</span><input class="inp" type="date" id="r-d" value="${next || r.d0}" data-on="rec-date"><span class="hint">${r.k === 'i' ? 'El día que cobras.' : 'Si ya se cobró este mes, pon el siguiente.'}</span></label>
+  <label class="field"><span>${r.k === 'i' ? 'Se cobra' : 'Se paga'}</span><select class="inp" id="r-pday" data-on="rec-pday">${pdayOptions(r.pday, next || r.d0)}</select></label></div>
+  <div class="row">
   <label class="field"><span>Categoría</span><select class="inp" id="r-cat"><option value="">Sin categoría</option>${catOptions(r.cat, r.k === 'i', r.k === 'i' ? 'ing' : null)}</select></label></div>
   <div class="row"><label class="field"><span>Cuenta</span><select class="inp" id="r-acc">${accOptions(r.acc, () => true, 'Sin cuenta')}</select></label>
   <label class="field"><span>Concepto en el banco</span><input class="inp" id="r-kw" value="${esc(r.kw || '')}" placeholder="se deduce del nombre"><span class="hint">Para marcarlo como pagado al importar.</span></label></div>
@@ -310,14 +315,15 @@ function saveRec(){
   const r = FORM.r;
   r.n = val('#r-n').trim(); r.a = numVal('#r-a'); r.f = +val('#r-f') || 1; r.cat = val('#r-cat'); r.acc = val('#r-acc');
   r.kw = norm(val('#r-kw')) || merchantKey(r.n); const on = $('#r-on', sheetEl()); r.on = on ? on.checked : true;
-  let d0 = val('#r-d') || today();
+  const pd = val('#r-pday'); r.pday = pd === 'last' ? 'last' : (+pd || null);
+  let d0 = fitDay(val('#r-d') || today(), r.pday);
   if(!r.n) return formErr('Ponle un nombre.');
   if(!(r.a > 0)) return formErr('Pon el importe.');
   if(!r.cat){ const rl = ruleFor(r.n + ' ' + r.kw); if(rl && rl.cat) r.cat = rl.cat; else if(r.k === 'i') r.cat = 'nom'; }
   // si el último cargo ya está en tus movimientos, ancla la serie para que cuente como pagado
   const lo = addD(d0, -(r.f * 31 + 12));
   const hit = S.tx.filter(t => t.t === r.k && t.d >= lo && t.d < d0 && ruleText(t.c).includes(' ' + r.kw) && Math.abs(t.a - r.a) <= Math.max(5, r.a * .35)).sort((a, b) => a.d < b.d ? 1 : -1)[0];
-  if(hit){ let k = 0; while(addM(d0, -(k + 1) * r.f) >= addD(hit.d, -12) && k < 24) k++; if(k) d0 = addM(d0, -k * r.f); }
+  if(hit){ let k = 0; while(payDate(d0, -(k + 1) * r.f, r.pday) >= addD(hit.d, -12) && k < 24) k++; if(k) d0 = payDate(d0, -k * r.f, r.pday); }
   r.d0 = d0;
   snapshot();
   if(FORM.isNew){ r.id = uid(); S.rec.push(r); } else Object.assign(recById(r.id), r);

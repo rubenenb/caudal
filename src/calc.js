@@ -74,14 +74,14 @@ function loanSched(L){
     }
     if(L.pend && +L.pend.b > 0 && L.pend.d){
       bal = +L.pend.b; start = L.pend.d;
-      while(addM(first, idx) <= L.pend.d && idx < 1200) idx++;
+      while(payDate(first, idx, L.pday) <= L.pend.d && idx < 1200) idx++;
       C = +L.cuota || (n ? annuity(bal, r, Math.max(1, n - idx)) : base);
     } else { bal = +L.P || 0; start = addM(first, -1); C = +L.cuota || base; }
     const init = bal;
     const ex = (L.extra || []).filter(e => e.d > start).sort((a, b) => a.d < b.d ? -1 : 1);
     let ei = 0; const rows = [];
     for(let k = 0; k < 600 && bal > 0.005; k++){
-      const d = addM(first, idx);
+      const d = payDate(first, idx, L.pday);
       while(ei < ex.length && ex[ei].d < d){
         const e = ex[ei++], a = Math.min(bal, +e.a || 0); bal = r2(bal - a);
         rows.push({d: e.d, x: a, b: bal});
@@ -104,7 +104,7 @@ function simpleSched(L, r, N, C, last, pv){
   const ex = (L.extra || []).filter(e => e.d >= start).sort((a, b) => a.d < b.d ? -1 : 1);
   let ei = 0, Cc = C;
   for(let idx = 0; idx < N + 600 && bal > 0.005; idx++){
-    const d = addM(first, idx);
+    const d = payDate(first, idx, L.pday);
     while(ei < ex.length && ex[ei].d < d){
       const e = ex[ei++], a = Math.min(bal, +e.a || 0); bal = r2(bal - a); rows.push({d: e.d, x: a, b: bal});
       if(e.m === 'cuota' && bal > 0){ const left = Math.max(1, N - idx - (last ? 1 : 0)); const pvLast = last ? last / Math.pow(1 + r, N - idx) : 0; Cc = annuity(Math.max(0, bal - pvLast), r, left); }
@@ -135,7 +135,10 @@ function loanInfo(L){
   return {bal, cuota: next ? next.c : 0, next: next ? next.d : null, end: sc.rows.length ? sc.rows[sc.rows.length - 1].d : null,
     left: fut.length, intLeft: r2(sum(fut, r => r.i)), paidFrac: origin ? clamp(1 - bal / origin, 0, 1) : 0, paidN, rows: sc.rows, stuck: sc.rows.some(r => r.stuck)};
 }
-const DEBT_KINDS = {prestamo:'Préstamo personal', financiacion:'Financiación de compra', aplazada:'Compra aplazada', coche:'Préstamo de coche', hipoteca:'Hipoteca', otro:'Otra deuda'};
+const DEBT_KINDS = {prestamo:'Préstamo personal', coche:'Préstamo de coche', hipoteca:'Hipoteca', otro:'Otro préstamo', financiacion:'Financiación de compra', aplazada:'Compra aplazada'};
+const isFin = L => L.kind === 'financiacion' || L.kind === 'aplazada';
+const kindOptions = sel => `<optgroup label="Préstamos">${['prestamo', 'coche', 'hipoteca', 'otro'].map(k => `<option value="${k}" ${sel === k ? 'selected' : ''}>${DEBT_KINDS[k]}</option>`).join('')}</optgroup><optgroup label="Financiaciones">${['financiacion', 'aplazada'].map(k => `<option value="${k}" ${sel === k ? 'selected' : ''}>${DEBT_KINDS[k]}</option>`).join('')}</optgroup>`;
+const pdayOptions = (pday, date) => { const cur = pday === 'last' ? 'last' : String(+pday || (date ? ymd(date)[2] : 1)); let h = ''; for(let i = 1; i <= 31; i++) h += `<option value="${i}" ${cur === String(i) ? 'selected' : ''}>El día ${i} de cada mes</option>`; return h + `<option value="last" ${cur === 'last' ? 'selected' : ''}>El último día del mes</option>`; };
 
 /* ---------- fijos (recurrentes) ---------- */
 const FREQ = {1:'Mensual', 2:'Bimestral', 3:'Trimestral', 6:'Semestral', 12:'Anual'};
@@ -144,7 +147,7 @@ function recDates(r, s, e){
   if(!r.d0) return out;
   let i = Math.max(0, Math.floor(monthsBetween(r.d0, s) / f) - 1);
   for(let k = 0; k < 400; k++, i++){
-    const d = addM(r.d0, i * f);
+    const d = payDate(r.d0, i * f, r.pday);
     if(d > e) break;
     if(r.end && d > r.end) break;
     if(d >= s && d >= r.d0) out.push(d);
@@ -301,7 +304,7 @@ const investBal = D => sum(liveAcc().filter(a => a.type === 'inv'), a => accBal(
 /* ---------- deudas: total y plan ---------- */
 function debtList(){
   const out = [];
-  for(const L of S.debts){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
+  for(const L of S.debts){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: isFin(L) ? 'fin' : 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
   for(const a of cards()){ if(a.modo === 'total') continue; const ci = cardInfo(a); if(ci.debt > 0.5) out.push({id: a.id, n: a.n, kind: 'card', bal: ci.debt, rate: ci.mr, apr: +a.tae || 0, min: a.modo === 'pct' ? Math.max(+a.minv || 0, ci.debt * (+a.pctv || 0) / 100) : (+a.cuota || 0), pct: a.modo === 'pct' ? a : null}); }
   return out;
 }

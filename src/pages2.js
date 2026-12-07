@@ -45,22 +45,52 @@ function pgTarjetas(){
 }
 
 /* ---------------- Deudas ---------------- */
+function loanEnt(L, li){
+  const rate = +L.tin ? 'TIN ' + String(+L.tin).replace('.', ',') + ' %' : L.mode === 'simple' ? 'sin TIN' : 'sin intereses';
+  return `<div class="ent"><div class="ent-h"><div><h3>${esc(L.n)}</h3><div class="s">${DEBT_KINDS[L.kind] || ''}${L.who ? ' · ' + esc(L.who) : ''} · ${rate} · se paga ${pdayTxt(L.pday, L.next || L.first)}</div></div><div class="ent-v">${fmt(li.bal)}<small>${L.mode === 'simple' && !+L.tin ? 'por pagar' : 'pendiente'}</small></div></div>
+    ${pbar(li.paidFrac, 'good')}<div class="sec-note">${fmtPct(li.paidFrac)} devuelto${L.mode === 'simple' ? ' desde que la apuntaste' : ''}${li.paidN ? ' · ' + li.paidN + ' cuotas pagadas' : ''}</div>
+    <div class="mini"><div><span class="l">Cuota</span><span class="v">${fmt(li.cuota)}<small>${li.next ? shortDate(li.next) : ''}</small></span></div>
+    <div><span class="l">Quedan</span><span class="v">${li.left}<small>cuotas</small></span></div>
+    <div><span class="l">Termina</span><span class="v">${li.end ? monthY(li.end) : '—'}</span></div>
+    <div><span class="l">Intereses pendientes</span><span class="v ${li.intLeft > 0 ? 'neg' : ''}">${fmt0(li.intLeft)}</span></div></div>
+    ${li.stuck ? '<div class="sec-note neg">La cuota no cubre los intereses: revisa el TIN o la cuota.</div>' : ''}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn sm" data-act="debt-amort" data-id="${L.id}">Amortizar</button><button class="btn sm ghost" data-act="debt-sched" data-id="${L.id}">Cuadro de amortización</button><button class="btn sm ghost" data-act="debt-edit" data-id="${L.id}">Editar</button></div></div>`;
+}
+function cardEnt(a, ci){
+  const total = a.modo === 'total';
+  return `<div class="ent"><div class="ent-h"><div><h3>${esc(a.n)}</h3><div class="s">${MODO[a.modo] || ''}${a.modo === 'fija' ? ' de ' + fmt0(+a.cuota || 0) : ''}${a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''} · cargo el día ${a.cargo || '—'}</div></div><div class="ent-v">${fmt(ci.debt)}<small>debes hoy</small></div></div>
+    <div class="mini"><div><span class="l">Próximo cargo</span><span class="v">${fmt(ci.due)}<small>${shortDate(ci.charge)}</small></span></div>
+    ${total ? '<div><span class="l">Intereses</span><span class="v pos">0 €</span></div><div><span class="l">Cómo se paga</span><span class="v" style="font-family:var(--sans);font-size:14px">entera cada mes</span></div>'
+      : `<div><span class="l">Intereses al mes</span><span class="v neg">${fmt2(ci.intMonth)}</span></div><div><span class="l">Si no la usas más</span><span class="v">${isFinite(ci.payoff.months) ? durMonths(ci.payoff.months) : 'no baja'}<small>${isFinite(ci.payoff.interest) ? fmt0(ci.payoff.interest) + ' intereses' : ''}</small></span></div>`}
+    ${ci.lim ? `<div><span class="l">Uso del límite</span><span class="v ${ci.util > .3 ? 'warnc' : ''}">${fmtPct(ci.util)}<small>de ${fmt0(ci.lim)}</small></span></div>` : ''}</div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><a class="btn sm" href="#tarjetas">Ver tarjeta</a><button class="btn sm ghost" data-act="card-pay" data-id="${a.id}">Registrar pago</button><button class="btn sm ghost" data-act="acc-edit" data-id="${a.id}">Editar</button></div></div>`;
+}
 function pgDeudas(){
   const ds = debtList(), loans = S.debts.map(L => ({L, li: loanInfo(L)}));
-  let h = `<div class="page">` + pageHead('Préstamos, financiaciones y tarjetas aplazadas', `<button class="btn pri" data-act="debt-new">${ic('plus')} Añadir deuda</button>`);
-  const total = sum(ds, d => d.bal);
-  if(!ds.length && !loans.length) return h + hero('Deuda pendiente', fmt0(0), 'Sin préstamos ni tarjetas aplazadas. Si financias algo (móvil, coche, una compra aplazada con la tarjeta), añádelo para ver cuánto te cuesta de verdad.') + '</div>';
+  const pres = loans.filter(x => !isFin(x.L)), fins = loans.filter(x => isFin(x.L));
+  const cardsD = cards().map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > .5 || x.a.modo !== 'total');
+  const btns = `<button class="btn" data-act="debt-new" data-kind="prestamo">${ic('plus')} Préstamo</button><button class="btn" data-act="debt-new" data-kind="financiacion">${ic('plus')} Financiación</button>`;
+  let h = `<div class="page">` + pageHead('Préstamos, financiaciones y tarjetas de crédito', btns);
+  const tP = sum(pres, x => x.li.bal), tF = sum(fins, x => x.li.bal), tC = sum(cardsD, x => x.ci.debt);
+  const total = tP + tF + tC;
+  if(!total && !loans.length) return h + hero('Deuda pendiente', fmt0(0), 'Sin préstamos, financiaciones ni tarjetas con deuda. Si financias algo (móvil, coche, una compra aplazada), añádelo para ver cuánto te cuesta de verdad.') + '</div>';
   const base = debtPlan(0, 'none');
-  const cuotas = sum(ds, d => d.pct ? Math.max(+d.pct.minv || 0, d.bal * (+d.pct.pctv || 0) / 100) : d.min);
+  const cuotaOf = arr => sum(arr, x => x.li.cuota || 0);
+  const cuotaCards = sum(cardsD, x => x.a.modo === 'total' ? 0 : x.ci.due);
+  const cuotas = cuotaOf(pres) + cuotaOf(fins) + cuotaCards;
   const inc = avgIncome(3) || cyclePlan(curCycle()).inc;
-  const wApr = total ? sum(ds, d => d.bal * d.apr) / total : 0;
-  h += hero('Deuda pendiente', fmt0(total), base.end ? `Pagando solo las cuotas, quedas libre de deudas en <b>${monthLong(base.end)}</b> (${durMonths(base.months)}).` : 'Con las cuotas actuales alguna deuda no termina de bajar: revisa las tarjetas aplazadas.', {info: 'debts'});
+  h += hero('Deuda pendiente', fmt0(total), (base.end ? `Pagando solo las cuotas, quedas libre de deudas en <b>${monthLong(base.end)}</b> (${durMonths(base.months)})` : 'Con las cuotas actuales alguna deuda no termina de bajar') + (isFinite(base.interest) && base.interest > 0 ? ` y pagas <b class="neg">${fmt0(base.interest)}</b> de intereses.` : '.') + ` Cuotas: <b>${fmt0(cuotas)}</b> al mes${inc ? ', el ' + fmtPct(cuotas / inc) + ' de tus ingresos' : ''}.`, {info: 'debts'});
+  const n = (k, one, many) => k === 1 ? '1 ' + one : k + ' ' + many;
   h += strip([
+    {l: 'Préstamos', v: fmt0(tP), d: pres.length ? n(pres.length, 'préstamo', 'préstamos') + ' · ' + fmt0(cuotaOf(pres)) + '/mes' : 'ninguno'},
+    {l: 'Financiaciones', v: fmt0(tF), d: fins.length ? n(fins.length, 'financiación', 'financiaciones') + ' · ' + fmt0(cuotaOf(fins)) + '/mes' : 'ninguna'},
+    {l: 'Tarjetas de crédito', v: fmt0(tC), cls: tC > 0 && cardsD.some(x => x.a.modo !== 'total' && x.ci.debt > .5) ? 'neg' : '', d: cardsD.length ? (cuotaCards ? fmt0(cuotaCards) + '/mes · ' + fmt2(sum(cardsD, x => x.ci.intMonth)) + ' de intereses' : 'se pagan enteras cada mes') : 'ninguna'},
     {l: 'Cuotas al mes', v: fmt0(cuotas), d: inc ? fmtPct(cuotas / inc) + ' de tus ingresos' : ''},
-    {l: 'Intereses por pagar', v: isFinite(base.interest) ? fmt0(base.interest) : '∞', cls: 'neg', d: 'si sigues como hasta ahora'},
-    {l: 'Interés medio', v: wApr ? String(wApr.toFixed(1)).replace('.', ',') + ' %' : '0 %', d: 'ponderado por saldo'},
-    {l: 'Deudas activas', v: String(ds.length), d: (n => n === 1 ? '1 tarjeta' : n + ' tarjetas')(ds.filter(d => d.kind === 'card').length)},
   ]);
+  const sec = (title, list, total, kind, empty) => `<section class="sec"><h2><span class="h2l">${title}</span><span class="h2r">${list.length ? fmt0(total) : ''}${kind ? ` <button class="btn sm" data-act="debt-new" data-kind="${kind}">${ic('plus')} Añadir</button>` : ''}</span></h2><div>${list.length ? list.join('') : `<div class="empty">${empty}</div>`}</div></section>`;
+  h += sec('Préstamos', pres.map(x => loanEnt(x.L, x.li)), tP, 'prestamo', 'Sin préstamos: personal, coche, hipoteca…');
+  h += sec('Financiaciones', fins.map(x => loanEnt(x.L, x.li)), tF, 'financiacion', 'Sin financiaciones: móvil, electrodomésticos, compras aplazadas…');
+  h += `<section class="sec"><h2><span class="h2l">Tarjetas de crédito</span><span class="h2r">${cardsD.length ? fmt0(tC) : ''} <button class="btn sm" data-act="acc-new" data-type="tc">${ic('plus')} Añadir</button></span></h2><div>${cardsD.length ? cardsD.map(x => cardEnt(x.a, x.ci)).join('') : '<div class="empty">Sin tarjetas de crédito con deuda.</div>'}</div></section>`;
   // plan
   if(ds.length){
     const ex = +UI.extra || 0, av = debtPlan(ex, 'avalanche'), sn = debtPlan(ex, 'snowball');
@@ -69,28 +99,20 @@ function pgDeudas(){
     const col = (p, k, l) => `<div class="${k === best && ex > 0 ? 'best' : ''}"><span class="l">${l}</span><span class="v">${p.end ? monthY(p.end) : 'nunca'}</span><span class="d">${isFinite(p.interest) ? fmt0(p.interest) + ' de intereses' : ''}${k !== 'none' && isFinite(p.interest) && isFinite(base.interest) && base.interest - p.interest > 1 ? ' · ahorras ' + fmt0(base.interest - p.interest) : ''}</span></div>`;
     const xs = [], tips = []; const L = Math.max(base.series.length, pick.series.length);
     for(let i = 0; i < Math.min(L, 241); i++){ const d = addM(today(), i); xs.push(monthY(d)); tips.push(cap1(monthLong(d))); }
-    const n = xs.length;
+    const nx = xs.length;
     const chart = lineChart({xs, tips, h: 200, label: 'Deuda pendiente proyectada', series: [
-      {n: 'Solo cuotas', v: base.series.slice(0, n).concat(Array(Math.max(0, n - base.series.length)).fill(null)), col: 'var(--s2)', dash: true},
-      {n: (UI.method === 'snowball' ? 'Bola de nieve' : 'Avalancha') + ' con ' + fmt0(ex) + ' extra', v: pick.series.slice(0, n).concat(Array(Math.max(0, n - pick.series.length)).fill(null)), col: 'var(--s1)', end: true}]});
-    h += `<section class="sec"><h2><span class="h2l">Plan para salir de deudas</span></h2>
+      {n: 'Solo cuotas', v: base.series.slice(0, nx).concat(Array(Math.max(0, nx - base.series.length)).fill(null)), col: 'var(--s2)', dash: true},
+      {n: (UI.method === 'snowball' ? 'Bola de nieve' : 'Avalancha') + ' con ' + fmt0(ex) + ' extra', v: pick.series.slice(0, nx).concat(Array(Math.max(0, nx - pick.series.length)).fill(null)), col: 'var(--s1)', end: true}]});
+    const kindLbl = {loan: 'Préstamo', fin: 'Financiación', card: 'Tarjeta'};
+    h += `<section class="sec"><h2><span class="h2l">Plan para salir de deudas ${info('debts')}</span></h2>
       <div class="row" style="align-items:end;max-width:620px">
         <label class="field"><span>Dinero extra al mes para deudas</span><input class="inp num" style="font-size:18px" inputmode="decimal" data-on="extra" value="${ex}"></label>
         <div class="field"><span>Método</span><div class="seg wide"><button data-act="method" data-v="avalanche" class="${UI.method !== 'snowball' ? 'on' : ''}">Avalancha</button><button data-act="method" data-v="snowball" class="${UI.method === 'snowball' ? 'on' : ''}">Bola de nieve</button></div></div>
       </div>
       <div class="plan-res">${col(base, 'none', 'Solo cuotas')}${col(av, 'avalanche', 'Avalancha')}${col(sn, 'snowball', 'Bola de nieve')}</div>
-      <div class="cols"><div>${chart}</div><div><div class="list">${pick.order.map((o, i) => `<div class="li"><span class="num dim" style="width:18px">${i + 1}</span><div class="main-t"><div class="t1">${esc(o.n)}</div><div class="t2">${isFinite(o.m) ? 'liquidada en ' + monthLong(addM(today(), o.m)) : 'no se liquida'}</div></div><div class="amt">${fmt0((ds.find(d => d.id === o.id) || {}).bal || 0)}<small>${String(((ds.find(d => d.id === o.id) || {}).apr || 0).toFixed(2)).replace('.', ',')} %</small></div></div>`).join('')}</div>
+      <div class="cols"><div>${chart}</div><div><div class="list">${pick.order.map((o, i) => { const d = ds.find(x => x.id === o.id) || {}; return `<div class="li"><span class="num dim" style="width:18px">${i + 1}</span><div class="main-t"><div class="t1">${esc(o.n)}<span class="tag">${kindLbl[d.kind] || ''}</span></div><div class="t2">${isFinite(o.m) ? 'liquidada en ' + monthLong(addM(today(), o.m)) : 'no se liquida'}</div></div><div class="amt">${fmt0(d.bal || 0)}<small>${String((d.apr || 0).toFixed(2)).replace('.', ',')} %</small></div></div>`; }).join('')}</div>
       <div class="sec-note">Orden de ataque: el dinero extra va siempre a la primera deuda viva de la lista. Las demás siguen con su cuota.</div></div></div></section>`;
   }
-  // préstamos
-  if(loans.length) h += `<section class="sec"><h2>Préstamos y financiaciones</h2><div>${loans.map(({L, li}) => `<div class="ent"><div class="ent-h"><div><h3>${esc(L.n)}</h3><div class="s">${DEBT_KINDS[L.kind] || ''}${L.who ? ' · ' + esc(L.who) : ''} · ${+L.tin ? 'TIN ' + String(+L.tin).replace('.', ',') + ' %' : L.mode === 'simple' ? 'sin TIN' : 'sin intereses'}</div></div><div class="ent-v">${fmt(li.bal)}<small>${L.mode === 'simple' && !+L.tin ? 'por pagar' : 'pendiente'}</small></div></div>
-      ${pbar(li.paidFrac, 'good')}<div class="sec-note">${fmtPct(li.paidFrac)} devuelto${L.mode === 'simple' ? ' desde que la apuntaste' : ''}${li.paidN ? ' · ' + li.paidN + ' cuotas pagadas' : ''}</div>
-      <div class="mini"><div><span class="l">Cuota</span><span class="v">${fmt(li.cuota)}<small>${li.next ? shortDate(li.next) : ''}</small></span></div>
-      <div><span class="l">Quedan</span><span class="v">${li.left}<small>cuotas</small></span></div>
-      <div><span class="l">Termina</span><span class="v">${li.end ? monthY(li.end) : '—'}</span></div>
-      <div><span class="l">Intereses pendientes</span><span class="v ${li.intLeft > 0 ? 'neg' : ''}">${fmt0(li.intLeft)}</span></div></div>
-      ${li.stuck ? '<div class="sec-note neg">La cuota no cubre los intereses: revisa el TIN o la cuota.</div>' : ''}
-      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn sm" data-act="debt-amort" data-id="${L.id}">Amortizar</button><button class="btn sm ghost" data-act="debt-sched" data-id="${L.id}">Cuadro de amortización</button><button class="btn sm ghost" data-act="debt-edit" data-id="${L.id}">Editar</button></div></div>`).join('')}</div></section>`;
   return h + '</div>';
 }
 

@@ -24,6 +24,14 @@ const addD = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return
 const dim = (y, m) => new Date(y, m, 0).getDate();               // m 1-12
 const mk = (y, m, d) => { while(m < 1){ m += 12; y--; } while(m > 12){ m -= 12; y++; } return y + '-' + pad(m) + '-' + pad(Math.min(d, dim(y, m))); };
 const addM = (s, n, day) => { const [y, m, d] = ymd(s); return mk(y, m + n, day || d); };
+/* fecha del cobro número idx desde first: el mismo día de cada mes, un día fijo o el último ('last') */
+function payDate(first, idx, pday){
+  const [y, m, d] = ymd(first), base = mk(y, m + idx, 1), [Y, M] = ymd(base);
+  const day = pday === 'last' ? dim(Y, M) : Math.min(+pday || d, dim(Y, M));
+  return mk(Y, M, day);
+}
+const fitDay = (date, pday) => date ? payDate(date, 0, pday) : date;
+const pdayTxt = (pday, date) => pday === 'last' ? 'el último día del mes' : 'el día ' + (+pday || (date ? ymd(date)[2] : 1));
 const diffD = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);   // b - a en días
 const monthsBetween = (a, b) => { const [y1, m1] = ymd(a), [y2, m2] = ymd(b); return (y2 - y1) * 12 + (m2 - m1); };
 const MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
