@@ -159,8 +159,8 @@ const monthlyEq = r => (+r.a || 0) / (+r.f || 1);
 function occurrences(s, e){
   const out = [];
   for(const r of S.rec) if(r.on !== false) for(const d of recDates(r, s, e)) out.push({src: 'rec', id: r.id, n: r.n, k: r.k, a: +r.a, d, acc: r.acc, cat: r.cat, kw: r.kw ? norm(r.kw) : ''});
-  for(const L of S.debts) if(!L.done) for(const row of loanSched(L).rows) if(row.c && row.d >= s && row.d <= e) out.push({src: 'debt', id: L.id, n: L.n, k: 'g', a: row.c, d: row.d, acc: L.acc, cat: 'deu', kw: L.kw ? norm(L.kw) : ''});
-  for(const a of cards()) if(a.modo !== 'total'){
+  for(const L of S.debts) if(!L.done && debtOn(L)) for(const row of loanSched(L).rows) if(row.c && row.d >= s && row.d <= e) out.push({src: 'debt', id: L.id, n: L.n, k: 'g', a: row.c, d: row.d, acc: L.acc, cat: 'deu', kw: L.kw ? norm(L.kw) : ''});
+  for(const a of cards()) if(a.modo !== 'total' && cardOn(a)){
     let d = nextCargo(a, s);
     while(d <= e){ out.push({src: 'card', id: a.id, n: 'Cuota ' + a.n, k: 't', a: null, d, acc: a.from, cat: null, kw: a.kw ? norm(a.kw) : ''}); d = addM(d, 1, +a.cargo || 1); }
   }
@@ -291,8 +291,8 @@ function suggestBudget(){
 /* ---------- patrimonio ---------- */
 function netWorthAt(D){
   let assets = 0, cardsD = 0, loans = 0;
-  for(const a of S.acc){ if(a.type === 'tc') cardsD += Math.max(0, -accBal(a.id, D)); else assets += accBal(a.id, D); }
-  for(const L of S.debts) loans += loanAt(L, D);
+  for(const a of S.acc){ if(a.type === 'tc'){ if(cardOn(a)) cardsD += Math.max(0, -accBal(a.id, D)); } else assets += accBal(a.id, D); }
+  for(const L of S.debts) if(debtOn(L)) loans += loanAt(L, D);
   const port = portValueAt(D); assets += port;
   return {assets: r2(assets), port: r2(port), debts: r2(cardsD + loans), cards: r2(cardsD), loans: r2(loans), nw: r2(assets - cardsD - loans)};
 }
@@ -302,10 +302,13 @@ const savingsBal = D => sum(liveAcc().filter(a => a.type === 'ah'), a => accBal(
 const investBal = D => sum(liveAcc().filter(a => a.type === 'inv'), a => accBal(a.id, D));
 
 /* ---------- deudas: total y plan ---------- */
+/* Deudas apagadas: siguen en la lista, pero no cuentan en totales, plan, patrimonio ni pagos previstos */
+const debtOn = L => !L.off;
+const cardOn = a => !a.doff;
 function debtList(){
   const out = [];
-  for(const L of S.debts){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: isFin(L) ? 'fin' : 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
-  for(const a of cards()){ if(a.modo === 'total') continue; const ci = cardInfo(a); if(ci.debt > 0.5) out.push({id: a.id, n: a.n, kind: 'card', bal: ci.debt, rate: ci.mr, apr: +a.tae || 0, min: a.modo === 'pct' ? Math.max(+a.minv || 0, ci.debt * (+a.pctv || 0) / 100) : (+a.cuota || 0), pct: a.modo === 'pct' ? a : null}); }
+  for(const L of S.debts.filter(debtOn)){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: isFin(L) ? 'fin' : 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
+  for(const a of cards().filter(cardOn)){ if(a.modo === 'total') continue; const ci = cardInfo(a); if(ci.debt > 0.5) out.push({id: a.id, n: a.n, kind: 'card', bal: ci.debt, rate: ci.mr, apr: +a.tae || 0, min: a.modo === 'pct' ? Math.max(+a.minv || 0, ci.debt * (+a.pctv || 0) / 100) : (+a.cuota || 0), pct: a.modo === 'pct' ? a : null}); }
   return out;
 }
 function debtPlan(extra, method){
@@ -332,7 +335,7 @@ function debtPlan(extra, method){
 function essentialMonthly(){
   const cs = pastCycles(3).filter(c => cycleTotals(c).n > 0);
   if(cs.length) return sum(cs, c => cycleTotals(c).nec) / cs.length;
-  return sum(S.rec.filter(r => r.k === 'g' && catGroup(r.cat) === 'nec' && r.on !== false), monthlyEq) + sum(S.debts, L => loanInfo(L).cuota);
+  return sum(S.rec.filter(r => r.k === 'g' && catGroup(r.cat) === 'nec' && r.on !== false), monthlyEq) + sum(S.debts.filter(debtOn), L => loanInfo(L).cuota);
 }
 function goalCur(g){ return g.acc ? Math.max(0, accBal(g.acc)) : sum(g.ap || [], x => x.a); }
 function goalTarget(g){ return g.kind === 'ef' && g.auto ? Math.round(essentialMonthly() * (+S.set.efm || 6) / 50) * 50 : +g.target || 0; }
@@ -388,7 +391,7 @@ function upcoming(days = 30){
     if(o.src === 'card'){ const c = accById(o.id); a = c ? cardDueFor(c, o.d) : 0; }
     if(a > 0) out.push(Object.assign({}, o, {amt: a}));
   }
-  for(const c of cards()) if(c.modo === 'total'){ const ci = cardInfo(c); if(ci.charge <= e && ci.due > 0) out.push({src: 'cardtotal', id: c.id, n: c.n + ' (pago total)', k: 't', amt: ci.due, d: ci.charge, acc: c.from, note: ci.dueNote}); }
+  for(const c of cards()) if(c.modo === 'total' && cardOn(c)){ const ci = cardInfo(c); if(ci.charge <= e && ci.due > 0) out.push({src: 'cardtotal', id: c.id, n: c.n + ' (pago total)', k: 't', amt: ci.due, d: ci.charge, acc: c.from, note: ci.dueNote}); }
   return out.sort((x, y) => x.d < y.d ? -1 : 1);
 }
 function cashRunway(){
@@ -430,7 +433,7 @@ function insights(){
     const small = P.tx.filter(t => isSp(t) && t.a > 0 && t.a < 10 && !t.rec);
     if(small.length >= 12) push('info', `<b>${small.length} compras de menos de 10 €</b> este ciclo suman ${fmt0(sum(small, t => t.a))}. Son las que más se escapan.`, ['filter-small', '', 'Verlas']);
     // tarjetas
-    for(const c of cards()){
+    for(const c of cards().filter(cardOn)){
       const ci = cardInfo(c);
       if(c.modo !== 'total' && ci.debt > 0){
         const po = ci.payoff;

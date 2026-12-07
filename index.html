@@ -199,6 +199,16 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .ent-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .ent-h h3{margin:0;font-size:16px;font-weight:600}
 .ent-h .s{font-size:13px;color:var(--text2)}
+.ent-t{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:1px}
+.ent.off h3,.ent.off .ent-v{color:var(--text3)}
+.tgl{position:relative;display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px;color:var(--text2);user-select:none;-webkit-user-select:none;padding:3px 0}
+.tgl input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.tgl-t{position:relative;flex:none;width:32px;height:18px;border-radius:9px;background:var(--line2);transition:background .15s}
+.tgl-t::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px var(--shadow);transition:transform .15s}
+.tgl input:checked+.tgl-t{background:var(--good)}
+.tgl input:checked+.tgl-t::after{transform:translateX(14px)}
+.tgl input:focus-visible+.tgl-t{outline:2px solid var(--text3);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.tgl-t,.tgl-t::after{transition:none}}
 .ent-v{font-family:var(--num);font-size:30px;font-weight:500;line-height:1.1;text-align:right;white-space:nowrap}
 .ent-v small{display:block;font-family:var(--sans);font-size:12px;color:var(--text3);font-weight:400}
 .mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 22px;margin-top:14px}
@@ -802,8 +812,8 @@ const monthlyEq = r => (+r.a || 0) / (+r.f || 1);
 function occurrences(s, e){
   const out = [];
   for(const r of S.rec) if(r.on !== false) for(const d of recDates(r, s, e)) out.push({src: 'rec', id: r.id, n: r.n, k: r.k, a: +r.a, d, acc: r.acc, cat: r.cat, kw: r.kw ? norm(r.kw) : ''});
-  for(const L of S.debts) if(!L.done) for(const row of loanSched(L).rows) if(row.c && row.d >= s && row.d <= e) out.push({src: 'debt', id: L.id, n: L.n, k: 'g', a: row.c, d: row.d, acc: L.acc, cat: 'deu', kw: L.kw ? norm(L.kw) : ''});
-  for(const a of cards()) if(a.modo !== 'total'){
+  for(const L of S.debts) if(!L.done && debtOn(L)) for(const row of loanSched(L).rows) if(row.c && row.d >= s && row.d <= e) out.push({src: 'debt', id: L.id, n: L.n, k: 'g', a: row.c, d: row.d, acc: L.acc, cat: 'deu', kw: L.kw ? norm(L.kw) : ''});
+  for(const a of cards()) if(a.modo !== 'total' && cardOn(a)){
     let d = nextCargo(a, s);
     while(d <= e){ out.push({src: 'card', id: a.id, n: 'Cuota ' + a.n, k: 't', a: null, d, acc: a.from, cat: null, kw: a.kw ? norm(a.kw) : ''}); d = addM(d, 1, +a.cargo || 1); }
   }
@@ -934,8 +944,8 @@ function suggestBudget(){
 /* ---------- patrimonio ---------- */
 function netWorthAt(D){
   let assets = 0, cardsD = 0, loans = 0;
-  for(const a of S.acc){ if(a.type === 'tc') cardsD += Math.max(0, -accBal(a.id, D)); else assets += accBal(a.id, D); }
-  for(const L of S.debts) loans += loanAt(L, D);
+  for(const a of S.acc){ if(a.type === 'tc'){ if(cardOn(a)) cardsD += Math.max(0, -accBal(a.id, D)); } else assets += accBal(a.id, D); }
+  for(const L of S.debts) if(debtOn(L)) loans += loanAt(L, D);
   const port = portValueAt(D); assets += port;
   return {assets: r2(assets), port: r2(port), debts: r2(cardsD + loans), cards: r2(cardsD), loans: r2(loans), nw: r2(assets - cardsD - loans)};
 }
@@ -945,10 +955,13 @@ const savingsBal = D => sum(liveAcc().filter(a => a.type === 'ah'), a => accBal(
 const investBal = D => sum(liveAcc().filter(a => a.type === 'inv'), a => accBal(a.id, D));
 
 /* ---------- deudas: total y plan ---------- */
+/* Deudas apagadas: siguen en la lista, pero no cuentan en totales, plan, patrimonio ni pagos previstos */
+const debtOn = L => !L.off;
+const cardOn = a => !a.doff;
 function debtList(){
   const out = [];
-  for(const L of S.debts){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: isFin(L) ? 'fin' : 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
-  for(const a of cards()){ if(a.modo === 'total') continue; const ci = cardInfo(a); if(ci.debt > 0.5) out.push({id: a.id, n: a.n, kind: 'card', bal: ci.debt, rate: ci.mr, apr: +a.tae || 0, min: a.modo === 'pct' ? Math.max(+a.minv || 0, ci.debt * (+a.pctv || 0) / 100) : (+a.cuota || 0), pct: a.modo === 'pct' ? a : null}); }
+  for(const L of S.debts.filter(debtOn)){ const li = loanInfo(L); if(li.bal > 0.5) out.push({id: L.id, n: L.n, kind: isFin(L) ? 'fin' : 'loan', bal: li.bal, rate: (+L.tin || 0) / 100 / 12, apr: +L.tin || 0, min: li.cuota || loanSched(L).C}); }
+  for(const a of cards().filter(cardOn)){ if(a.modo === 'total') continue; const ci = cardInfo(a); if(ci.debt > 0.5) out.push({id: a.id, n: a.n, kind: 'card', bal: ci.debt, rate: ci.mr, apr: +a.tae || 0, min: a.modo === 'pct' ? Math.max(+a.minv || 0, ci.debt * (+a.pctv || 0) / 100) : (+a.cuota || 0), pct: a.modo === 'pct' ? a : null}); }
   return out;
 }
 function debtPlan(extra, method){
@@ -975,7 +988,7 @@ function debtPlan(extra, method){
 function essentialMonthly(){
   const cs = pastCycles(3).filter(c => cycleTotals(c).n > 0);
   if(cs.length) return sum(cs, c => cycleTotals(c).nec) / cs.length;
-  return sum(S.rec.filter(r => r.k === 'g' && catGroup(r.cat) === 'nec' && r.on !== false), monthlyEq) + sum(S.debts, L => loanInfo(L).cuota);
+  return sum(S.rec.filter(r => r.k === 'g' && catGroup(r.cat) === 'nec' && r.on !== false), monthlyEq) + sum(S.debts.filter(debtOn), L => loanInfo(L).cuota);
 }
 function goalCur(g){ return g.acc ? Math.max(0, accBal(g.acc)) : sum(g.ap || [], x => x.a); }
 function goalTarget(g){ return g.kind === 'ef' && g.auto ? Math.round(essentialMonthly() * (+S.set.efm || 6) / 50) * 50 : +g.target || 0; }
@@ -1031,7 +1044,7 @@ function upcoming(days = 30){
     if(o.src === 'card'){ const c = accById(o.id); a = c ? cardDueFor(c, o.d) : 0; }
     if(a > 0) out.push(Object.assign({}, o, {amt: a}));
   }
-  for(const c of cards()) if(c.modo === 'total'){ const ci = cardInfo(c); if(ci.charge <= e && ci.due > 0) out.push({src: 'cardtotal', id: c.id, n: c.n + ' (pago total)', k: 't', amt: ci.due, d: ci.charge, acc: c.from, note: ci.dueNote}); }
+  for(const c of cards()) if(c.modo === 'total' && cardOn(c)){ const ci = cardInfo(c); if(ci.charge <= e && ci.due > 0) out.push({src: 'cardtotal', id: c.id, n: c.n + ' (pago total)', k: 't', amt: ci.due, d: ci.charge, acc: c.from, note: ci.dueNote}); }
   return out.sort((x, y) => x.d < y.d ? -1 : 1);
 }
 function cashRunway(){
@@ -1073,7 +1086,7 @@ function insights(){
     const small = P.tx.filter(t => isSp(t) && t.a > 0 && t.a < 10 && !t.rec);
     if(small.length >= 12) push('info', `<b>${small.length} compras de menos de 10 €</b> este ciclo suman ${fmt0(sum(small, t => t.a))}. Son las que más se escapan.`, ['filter-small', '', 'Verlas']);
     // tarjetas
-    for(const c of cards()){
+    for(const c of cards().filter(cardOn)){
       const ci = cardInfo(c);
       if(c.modo !== 'total' && ci.debt > 0){
         const po = ci.payoff;
@@ -1632,8 +1645,8 @@ function pgFijos(){
   const cyc = curCycle(), P = cyclePlan(cyc);
   const gs = S.rec.filter(r => r.k === 'g'), is = S.rec.filter(r => r.k === 'i');
   const on = r => r.on !== false;
-  const loans = S.debts.map(L => ({L, li: loanInfo(L)})).filter(x => x.li.cuota > 0);
-  const cardQ = cards().filter(a => a.modo !== 'total').map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > 0);
+  const loans = S.debts.filter(debtOn).map(L => ({L, li: loanInfo(L)})).filter(x => x.li.cuota > 0);
+  const cardQ = cards().filter(a => a.modo !== 'total' && cardOn(a)).map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > 0);
   const fixM = sum(gs.filter(on), monthlyEq) + sum(loans, x => x.li.cuota) + sum(cardQ, x => x.ci.due);
   const incM = sum(is.filter(on), monthlyEq);
   const subsY = sum(gs.filter(r => on(r) && r.cat === 'sus'), monthlyEq) * 12;
@@ -1675,10 +1688,11 @@ function pgTarjetas(){
   const cs = cards();
   let h = `<div class="page">` + pageHead('Tarjetas de crédito', `<button class="btn pri" data-act="acc-new" data-type="tc">${ic('plus')} Añadir tarjeta</button>`);
   if(!cs.length) return h + hero('Deuda en tarjetas', fmt0(0), 'No tienes tarjetas de crédito registradas. Las de débito no hace falta: sus compras salen de tu cuenta corriente.') + '</div>';
-  const infos = cs.map(a => ({a, ci: cardInfo(a)}));
-  const debt = sum(infos, x => x.ci.debt), lim = sum(infos, x => x.ci.lim), intM = sum(infos, x => x.ci.intMonth);
-  const next = infos.filter(x => x.ci.due > 0).sort((p, q) => p.ci.charge < q.ci.charge ? -1 : 1)[0];
-  h += hero('Deuda en tarjetas', fmt0(debt), next ? `Próximo cargo: <b>${fmt(next.ci.due)}</b> el ${shortDate(next.ci.charge)} (${esc(next.a.n)}).` : 'Nada pendiente de cargo.', {info: 'cards'});
+  const infos = cs.map(a => ({a, ci: cardInfo(a)})), onI = infos.filter(x => cardOn(x.a));
+  const debt = sum(onI, x => x.ci.debt), lim = sum(onI, x => x.ci.lim), intM = sum(onI, x => x.ci.intMonth);
+  const offI = infos.filter(x => !cardOn(x.a));
+  const next = onI.filter(x => x.ci.due > 0).sort((p, q) => p.ci.charge < q.ci.charge ? -1 : 1)[0];
+  h += hero('Deuda en tarjetas', fmt0(debt), (next ? `Próximo cargo: <b>${fmt(next.ci.due)}</b> el ${shortDate(next.ci.charge)} (${esc(next.a.n)}).` : 'Nada pendiente de cargo.') + (offI.length ? ` <span class="dim">${offI.length === 1 ? '1 tarjeta apagada' : offI.length + ' tarjetas apagadas'} (${fmt0(sum(offI, x => x.ci.debt))}) no ${offI.length === 1 ? 'cuenta' : 'cuentan'}.</span>` : ''), {info: 'cards'});
   h += strip([
     {l: 'Límite total', v: fmt0(lim)},
     {l: 'Disponible', v: fmt0(Math.max(0, lim - debt))},
@@ -1696,7 +1710,7 @@ function pgTarjetas(){
       sim = `<div class="sim">Si pagas <b class="num" style="font-size:17px">${fmt0(v)}</b> al mes en vez de ${fmt0(cur)}: la liquidas en <b>${durMonths(po.months)}</b>${isFinite(base.months) && isFinite(po.interest) ? ` y te ahorras <b class="pos">${fmt0(base.interest - po.interest)}</b> de intereses` : ''}.
         <input type="range" min="${Math.max(10, Math.ceil(ci.debt * ci.mr / 10) * 10 + 10)}" max="${Math.max(100, Math.ceil(ci.debt / 10) * 10)}" step="10" value="${v}" data-on="sim" data-id="${a.id}" aria-label="Cuota simulada"></div>`;
     }
-    h += `<div class="ent"><div class="ent-h"><div><h3>${esc(a.n)}</h3><div class="s">${MODO[a.modo] || ''}${a.modo === 'fija' ? ' de ' + fmt0(+a.cuota || 0) : a.modo === 'pct' ? ' ' + (a.pctv || 0) + ' % (mín. ' + fmt0(+a.minv || 0) + ')' : ''}${a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''}</div></div><div class="ent-v">${fmt(ci.debt)}<small>debes hoy</small></div></div>
+    h += `<div class="ent${cardOn(a) ? '' : ' off'}"><div class="ent-h"><div><div class="ent-t"><h3>${esc(a.n)}</h3>${dsw('card', a.id, cardOn(a), a.n)}</div><div class="s">${MODO[a.modo] || ''}${a.modo === 'fija' ? ' de ' + fmt0(+a.cuota || 0) : a.modo === 'pct' ? ' ' + (a.pctv || 0) + ' % (mín. ' + fmt0(+a.minv || 0) + ')' : ''}${a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''}</div></div><div class="ent-v">${fmt(ci.debt)}<small>debes hoy</small></div></div>
       ${ci.lim ? pbar(ci.util, utilCls) + `<div class="sec-note">${fmtPct(ci.util)} de ${fmt0(ci.lim)} · disponible ${fmt0(ci.avail)}</div>` : ''}
       <div class="mini">
         <div><span class="l">Próximo cargo</span><span class="v">${fmt(ci.due)}<small>${shortDate(ci.charge)}</small></span></div>
@@ -1704,7 +1718,7 @@ function pgTarjetas(){
         ${a.modo !== 'total' ? `<div><span class="l">Intereses al mes</span><span class="v neg">${fmt2(ci.intMonth)}</span></div><div><span class="l">Si no la usas más</span><span class="v">${isFinite(ci.payoff.months) ? durMonths(ci.payoff.months) : 'no baja'}<small>${isFinite(ci.payoff.interest) ? fmt0(ci.payoff.interest) + ' intereses' : ''}</small></span></div>` : `<div><span class="l">Intereses</span><span class="v pos">0 €</span></div>`}
         <div><span class="l">Se paga desde</span><span class="v" style="font-family:var(--sans);font-size:14px">${esc(accName(a.from))}</span></div>
       </div>
-      ${ci.dueNote ? `<div class="sec-note">${ci.dueNote}.</div>` : ''}${sim}
+      ${cardOn(a) ? '' : '<div class="sec-note">Apagada: no cuenta en la deuda total, el plan de deudas, el patrimonio ni los pagos previstos.</div>'}${ci.dueNote ? `<div class="sec-note">${ci.dueNote}.</div>` : ''}${sim}
       ${a.modo !== 'total' && ci.debt > 0 ? `<div class="sec-note">Cada euro que adelantes a esta tarjeta rinde un ${String(+a.tae || 0).replace('.', ',')} % TAE garantizado: ninguna cuenta de ahorro paga eso. En cuanto puedas, pásala a <b>pago total</b> y deja de aplazar.</div>` : ''}
       <div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm" data-act="acc-edit" data-id="${a.id}">Editar</button><button class="btn sm ghost" data-act="see-acc" data-id="${a.id}">Ver movimientos</button><button class="btn sm ghost" data-act="card-pay" data-id="${a.id}">Registrar pago</button></div></div>`;
   }
@@ -1712,9 +1726,18 @@ function pgTarjetas(){
 }
 
 /* ---------------- Deudas ---------------- */
+/* Interruptor: apagada = sigue a la vista, pero no cuenta en totales, plan, patrimonio ni pagos previstos */
+function dsw(k, id, on, n){
+  return `<label class="tgl" title="${on ? 'Cuenta en los totales. Pulsa para apagarla.' : 'Apagada: no cuenta en los totales. Pulsa para encenderla.'}"><input type="checkbox" role="switch" data-on="dsw" data-k="${k}" data-id="${id}" ${on ? 'checked' : ''} aria-label="Contar ${esc(n)} en los totales"><span class="tgl-t" aria-hidden="true"></span><span class="tgl-l">${on ? 'Cuenta' : 'Apagada'}</span></label>`;
+}
+function offEnt(k, id, n, sub, bal){
+  return `<div class="ent off"><div class="ent-h"><div><div class="ent-t"><h3>${esc(n)}</h3>${dsw(k, id, false, n)}</div><div class="s">${sub} · no cuenta en totales, plan ni patrimonio</div></div><div class="ent-v">${fmt(bal)}<small>apagada</small></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="${k === 'card' ? 'acc-edit' : 'debt-edit'}" data-id="${id}">Editar</button></div></div>`;
+}
 function loanEnt(L, li){
   const rate = +L.tin ? 'TIN ' + String(+L.tin).replace('.', ',') + ' %' : L.mode === 'simple' ? 'sin TIN' : 'sin intereses';
-  return `<div class="ent"><div class="ent-h"><div><h3>${esc(L.n)}</h3><div class="s">${DEBT_KINDS[L.kind] || ''}${L.who ? ' · ' + esc(L.who) : ''} · ${rate} · se paga ${pdayTxt(L.pday, L.next || L.first)}</div></div><div class="ent-v">${fmt(li.bal)}<small>${L.mode === 'simple' && !+L.tin ? 'por pagar' : 'pendiente'}</small></div></div>
+  if(!debtOn(L)) return offEnt('debt', L.id, L.n, (DEBT_KINDS[L.kind] || '') + ' · ' + rate, li.bal);
+  return `<div class="ent"><div class="ent-h"><div><div class="ent-t"><h3>${esc(L.n)}</h3>${dsw('debt', L.id, true, L.n)}</div><div class="s">${DEBT_KINDS[L.kind] || ''}${L.who ? ' · ' + esc(L.who) : ''} · ${rate} · se paga ${pdayTxt(L.pday, L.next || L.first)}</div></div><div class="ent-v">${fmt(li.bal)}<small>${L.mode === 'simple' && !+L.tin ? 'por pagar' : 'pendiente'}</small></div></div>
     ${pbar(li.paidFrac, 'good')}<div class="sec-note">${fmtPct(li.paidFrac)} devuelto${L.mode === 'simple' ? ' desde que la apuntaste' : ''}${li.paidN ? ' · ' + li.paidN + ' cuotas pagadas' : ''}</div>
     <div class="mini"><div><span class="l">Cuota</span><span class="v">${fmt(li.cuota)}<small>${li.next ? shortDate(li.next) : ''}</small></span></div>
     <div><span class="l">Quedan</span><span class="v">${li.left}<small>cuotas</small></span></div>
@@ -1725,7 +1748,8 @@ function loanEnt(L, li){
 }
 function cardEnt(a, ci){
   const total = a.modo === 'total';
-  return `<div class="ent"><div class="ent-h"><div><h3>${esc(a.n)}</h3><div class="s">${MODO[a.modo] || ''}${a.modo === 'fija' ? ' de ' + fmt0(+a.cuota || 0) : ''}${a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''} · cargo el día ${a.cargo || '—'}</div></div><div class="ent-v">${fmt(ci.debt)}<small>debes hoy</small></div></div>
+  if(!cardOn(a)) return offEnt('card', a.id, a.n, (MODO[a.modo] || 'Tarjeta') + (a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''), ci.debt);
+  return `<div class="ent"><div class="ent-h"><div><div class="ent-t"><h3>${esc(a.n)}</h3>${dsw('card', a.id, true, a.n)}</div><div class="s">${MODO[a.modo] || ''}${a.modo === 'fija' ? ' de ' + fmt0(+a.cuota || 0) : ''}${a.tae ? ' · TAE ' + String(a.tae).replace('.', ',') + ' %' : ''} · cargo el día ${a.cargo || '—'}</div></div><div class="ent-v">${fmt(ci.debt)}<small>debes hoy</small></div></div>
     <div class="mini"><div><span class="l">Próximo cargo</span><span class="v">${fmt(ci.due)}<small>${shortDate(ci.charge)}</small></span></div>
     ${total ? '<div><span class="l">Intereses</span><span class="v pos">0 €</span></div><div><span class="l">Cómo se paga</span><span class="v" style="font-family:var(--sans);font-size:14px">entera cada mes</span></div>'
       : `<div><span class="l">Intereses al mes</span><span class="v neg">${fmt2(ci.intMonth)}</span></div><div><span class="l">Si no la usas más</span><span class="v">${isFinite(ci.payoff.months) ? durMonths(ci.payoff.months) : 'no baja'}<small>${isFinite(ci.payoff.interest) ? fmt0(ci.payoff.interest) + ' intereses' : ''}</small></span></div>`}
@@ -1734,30 +1758,36 @@ function cardEnt(a, ci){
 }
 function pgDeudas(){
   const ds = debtList(), loans = S.debts.map(L => ({L, li: loanInfo(L)}));
-  const pres = loans.filter(x => !isFin(x.L)), fins = loans.filter(x => isFin(x.L));
-  const cardsD = cards().map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > .5 || x.a.modo !== 'total');
+  const allP = loans.filter(x => !isFin(x.L)), allF = loans.filter(x => isFin(x.L));
+  const allC = cards().map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > .5 || x.a.modo !== 'total');
+  const pres = allP.filter(x => debtOn(x.L)), fins = allF.filter(x => debtOn(x.L)), cardsD = allC.filter(x => cardOn(x.a));
+  const offs = loans.filter(x => !debtOn(x.L) && x.li.bal > .5).map(x => x.li.bal).concat(allC.filter(x => !cardOn(x.a)).map(x => x.ci.debt));
+  const offN = loans.filter(x => !debtOn(x.L)).length + allC.filter(x => !cardOn(x.a)).length;
+  const offTxt = offN ? ` <span class="dim">${offN === 1 ? '1 deuda apagada' : offN + ' deudas apagadas'} (${fmt0(sum(offs))}) no ${offN === 1 ? 'cuenta' : 'cuentan'}.</span>` : '';
+  const onFirst = (arr, f) => [...arr.filter(f), ...arr.filter(x => !f(x))];
+  const noneTxt = (all, on, none) => { const k = all.length - on.length; return k ? (k === 1 ? '1 apagada' : k + ' apagadas') : none; };
   const btns = `<button class="btn" data-act="debt-new" data-kind="prestamo">${ic('plus')} Préstamo</button><button class="btn" data-act="debt-new" data-kind="financiacion">${ic('plus')} Financiación</button>`;
   let h = `<div class="page">` + pageHead('Préstamos, financiaciones y tarjetas de crédito', btns);
   const tP = sum(pres, x => x.li.bal), tF = sum(fins, x => x.li.bal), tC = sum(cardsD, x => x.ci.debt);
   const total = tP + tF + tC;
-  if(!total && !loans.length) return h + hero('Deuda pendiente', fmt0(0), 'Sin préstamos, financiaciones ni tarjetas con deuda. Si financias algo (móvil, coche, una compra aplazada), añádelo para ver cuánto te cuesta de verdad.') + '</div>';
+  if(!total && !loans.length && !allC.length) return h + hero('Deuda pendiente', fmt0(0), 'Sin préstamos, financiaciones ni tarjetas con deuda. Si financias algo (móvil, coche, una compra aplazada), añádelo para ver cuánto te cuesta de verdad.') + '</div>';
   const base = debtPlan(0, 'none');
   const cuotaOf = arr => sum(arr, x => x.li.cuota || 0);
   const cuotaCards = sum(cardsD, x => x.a.modo === 'total' ? 0 : x.ci.due);
   const cuotas = cuotaOf(pres) + cuotaOf(fins) + cuotaCards;
   const inc = avgIncome(3) || cyclePlan(curCycle()).inc;
-  h += hero('Deuda pendiente', fmt0(total), (base.end ? `Pagando solo las cuotas, quedas libre de deudas en <b>${monthLong(base.end)}</b> (${durMonths(base.months)})` : 'Con las cuotas actuales alguna deuda no termina de bajar') + (isFinite(base.interest) && base.interest > 0 ? ` y pagas <b class="neg">${fmt0(base.interest)}</b> de intereses.` : '.') + ` Cuotas: <b>${fmt0(cuotas)}</b> al mes${inc ? ', el ' + fmtPct(cuotas / inc) + ' de tus ingresos' : ''}.`, {info: 'debts'});
+  h += hero('Deuda pendiente', fmt0(total), !ds.length ? 'Ninguna deuda cuenta ahora mismo: enciende las que quieras sumar.' + offTxt : (base.end ? `Pagando solo las cuotas, quedas libre de deudas en <b>${monthLong(base.end)}</b> (${durMonths(base.months)})` : 'Con las cuotas actuales alguna deuda no termina de bajar') + (isFinite(base.interest) && base.interest > 0 ? ` y pagas <b class="neg">${fmt0(base.interest)}</b> de intereses.` : '.') + ` Cuotas: <b>${fmt0(cuotas)}</b> al mes${inc ? ', el ' + fmtPct(cuotas / inc) + ' de tus ingresos' : ''}.` + offTxt, {info: 'debts'});
   const n = (k, one, many) => k === 1 ? '1 ' + one : k + ' ' + many;
   h += strip([
-    {l: 'Préstamos', v: fmt0(tP), d: pres.length ? n(pres.length, 'préstamo', 'préstamos') + ' · ' + fmt0(cuotaOf(pres)) + '/mes' : 'ninguno'},
-    {l: 'Financiaciones', v: fmt0(tF), d: fins.length ? n(fins.length, 'financiación', 'financiaciones') + ' · ' + fmt0(cuotaOf(fins)) + '/mes' : 'ninguna'},
-    {l: 'Tarjetas de crédito', v: fmt0(tC), cls: tC > 0 && cardsD.some(x => x.a.modo !== 'total' && x.ci.debt > .5) ? 'neg' : '', d: cardsD.length ? (cuotaCards ? fmt0(cuotaCards) + '/mes · ' + fmt2(sum(cardsD, x => x.ci.intMonth)) + ' de intereses' : 'se pagan enteras cada mes') : 'ninguna'},
+    {l: 'Préstamos', v: fmt0(tP), d: pres.length ? n(pres.length, 'préstamo', 'préstamos') + ' · ' + fmt0(cuotaOf(pres)) + '/mes' : noneTxt(allP, pres, 'ninguno')},
+    {l: 'Financiaciones', v: fmt0(tF), d: fins.length ? n(fins.length, 'financiación', 'financiaciones') + ' · ' + fmt0(cuotaOf(fins)) + '/mes' : noneTxt(allF, fins, 'ninguna')},
+    {l: 'Tarjetas de crédito', v: fmt0(tC), cls: tC > 0 && cardsD.some(x => x.a.modo !== 'total' && x.ci.debt > .5) ? 'neg' : '', d: cardsD.length ? (cuotaCards ? fmt0(cuotaCards) + '/mes · ' + fmt2(sum(cardsD, x => x.ci.intMonth)) + ' de intereses' : 'se pagan enteras cada mes') : noneTxt(allC, cardsD, 'ninguna')},
     {l: 'Cuotas al mes', v: fmt0(cuotas), d: inc ? fmtPct(cuotas / inc) + ' de tus ingresos' : ''},
   ]);
-  const sec = (title, list, total, kind, empty) => `<section class="sec"><h2><span class="h2l">${title}</span><span class="h2r">${list.length ? fmt0(total) : ''}${kind ? ` <button class="btn sm" data-act="debt-new" data-kind="${kind}">${ic('plus')} Añadir</button>` : ''}</span></h2><div>${list.length ? list.join('') : `<div class="empty">${empty}</div>`}</div></section>`;
-  h += sec('Préstamos', pres.map(x => loanEnt(x.L, x.li)), tP, 'prestamo', 'Sin préstamos: personal, coche, hipoteca…');
-  h += sec('Financiaciones', fins.map(x => loanEnt(x.L, x.li)), tF, 'financiacion', 'Sin financiaciones: móvil, electrodomésticos, compras aplazadas…');
-  h += `<section class="sec"><h2><span class="h2l">Tarjetas de crédito</span><span class="h2r">${cardsD.length ? fmt0(tC) : ''} <button class="btn sm" data-act="acc-new" data-type="tc">${ic('plus')} Añadir</button></span></h2><div>${cardsD.length ? cardsD.map(x => cardEnt(x.a, x.ci)).join('') : '<div class="empty">Sin tarjetas de crédito con deuda.</div>'}</div></section>`;
+  const sec = (title, list, total, kind, empty) => `<section class="sec"><h2><span class="h2l">${title}</span><span class="h2r">${total > .5 ? fmt0(total) : ''}${kind ? ` <button class="btn sm" data-act="debt-new" data-kind="${kind}">${ic('plus')} Añadir</button>` : ''}</span></h2><div>${list.length ? list.join('') : `<div class="empty">${empty}</div>`}</div></section>`;
+  h += sec('Préstamos', onFirst(allP, x => debtOn(x.L)).map(x => loanEnt(x.L, x.li)), tP, 'prestamo', 'Sin préstamos: personal, coche, hipoteca…');
+  h += sec('Financiaciones', onFirst(allF, x => debtOn(x.L)).map(x => loanEnt(x.L, x.li)), tF, 'financiacion', 'Sin financiaciones: móvil, electrodomésticos, compras aplazadas…');
+  h += `<section class="sec"><h2><span class="h2l">Tarjetas de crédito</span><span class="h2r">${tC > .5 ? fmt0(tC) : ''} <button class="btn sm" data-act="acc-new" data-type="tc">${ic('plus')} Añadir</button></span></h2><div>${allC.length ? onFirst(allC, x => cardOn(x.a)).map(x => cardEnt(x.a, x.ci)).join('') : '<div class="empty">Sin tarjetas de crédito con deuda.</div>'}</div></section>`;
   // plan
   if(ds.length){
     const ex = +UI.extra || 0, av = debtPlan(ex, 'avalanche'), sn = debtPlan(ex, 'snowball');
@@ -1841,9 +1871,9 @@ function pgCuentas(){
   if(pts.length >= 2) h += `<section class="sec"><h2><span class="h2l">Evolución del patrimonio</span><span class="h2r">desde que hay datos</span></h2>${lineChart({xs, tips, h: 200, label: 'Patrimonio neto', zero: false, series: [{n: 'Patrimonio neto', v: pts, col: 'var(--s1)', area: true, end: true}], legend: false})}</section>`;
   for(const type of ['cc', 'ah', 'ef', 'inv', 'tc']){
     const as = S.acc.filter(a => a.type === type && !a.arch); if(!as.length) continue;
-    h += `<section class="sec"><h2><span class="h2l">${{cc:'Cuentas corrientes', ah:'Cuentas de ahorro', ef:'Efectivo', inv:'Inversión', tc:'Tarjetas de crédito'}[type]}</span><span class="h2r">${fmt0(sum(as, a => accBal(a.id)))}</span></h2><div class="list">${as.map(a => {
+    h += `<section class="sec"><h2><span class="h2l">${{cc:'Cuentas corrientes', ah:'Cuentas de ahorro', ef:'Efectivo', inv:'Inversión', tc:'Tarjetas de crédito'}[type]}</span><span class="h2r">${fmt0(sum(as.filter(a => type !== 'tc' || cardOn(a)), a => accBal(a.id)))}</span></h2><div class="list">${as.map(a => {
       const b = accBal(a.id), lastV = (a.vals || []).slice().sort((p, q) => p.d < q.d ? 1 : -1)[0];
-      return `<div class="li"><span class="dot ${type === 'tc' ? 'tr' : type === 'ah' || type === 'inv' ? 'aho' : 'nec'}"></span><div class="main-t"><div class="t1">${esc(a.n)}</div><div class="t2">${a.bank ? esc(a.bank) + ' · ' : ''}${S.tx.filter(t => t.acc === a.id || t.to === a.id).length} movimientos${lastV ? ' · saldo ajustado el ' + shortDate(lastV.d) : ''}</div></div><div class="amt ${b < 0 ? 'neg' : ''}">${fmt(b)}</div><button class="btn sm ghost" data-act="acc-adjust" data-id="${a.id}">Ajustar saldo</button><button class="icon-btn" data-act="acc-edit" data-id="${a.id}" aria-label="Editar">${ic('edit')}</button></div>`;
+      return `<div class="li"><span class="dot ${type === 'tc' ? 'tr' : type === 'ah' || type === 'inv' ? 'aho' : 'nec'}"></span><div class="main-t"><div class="t1">${esc(a.n)}${type === 'tc' && !cardOn(a) ? '<span class="tag">no cuenta</span>' : ''}</div><div class="t2">${a.bank ? esc(a.bank) + ' · ' : ''}${S.tx.filter(t => t.acc === a.id || t.to === a.id).length} movimientos${lastV ? ' · saldo ajustado el ' + shortDate(lastV.d) : ''}</div></div><div class="amt ${b < 0 ? 'neg' : ''}">${fmt(b)}</div><button class="btn sm ghost" data-act="acc-adjust" data-id="${a.id}">Ajustar saldo</button><button class="icon-btn" data-act="acc-edit" data-id="${a.id}" aria-label="Editar">${ic('edit')}</button></div>`;
     }).join('')}</div></section>`;
   }
   if(S.inv.assets.length){ const P = portfolio(); h += `<section class="sec"><h2><span class="h2l">Cartera de inversión</span><a class="h2r" href="#inversiones">Inversiones ›</a></h2><div class="list"><a class="li" href="#inversiones"><span class="dot aho"></span><div class="main-t"><div class="t1">${P.items.filter(i => i.pos.q > 1e-12).length} posiciones</div><div class="t2">Valor de mercado · ganancia ${fmtS(P.gain, 0)}</div></div><div class="amt">${fmt(P.value)}</div></a></div></section>`; }
@@ -2141,6 +2171,7 @@ function saveDebt(){
   snapshot();
   const L = debtObj(F);
   const i = S.debts.findIndex(x => x.id === L.id);
+  if(i >= 0 && S.debts[i].off) L.off = true;   // editar no la enciende
   if(i >= 0) S.debts[i] = L; else S.debts.push(L);
   save(); closeSheet(); render(); toast('Deuda guardada.', {t: 'Deshacer', fn: undo});
 }
@@ -2385,6 +2416,12 @@ const ON = {
   bud: el => { const c = catById(el.dataset.id); if(!c) return; c.b = parseNum(el.value) || 0; save(); },
   extra: el => { UI.extra = Math.max(0, parseNum(el.value) || 0); clearTimeout(ON._et); ON._et = setTimeout(() => { render(); const n = $('[data-on="extra"]'); if(n){ n.focus(); const l = n.value.length; n.setSelectionRange(l, l); } }, 350); },
   sim: el => { UI.sim[el.dataset.id] = +el.value; render(); },
+  dsw: el => {
+    const card = el.dataset.k === 'card', x = card ? accById(el.dataset.id) : debtById(el.dataset.id); if(!x) return;
+    const key = card ? 'doff' : 'off', on = el.checked;
+    snapshot(); if(on) delete x[key]; else x[key] = true; save(); render();
+    toast(`${on ? 'Vuelve a contar en los totales' : 'Ya no cuenta en los totales'}: ${esc(x.n)}.`, {t: 'Deshacer', fn: undo});
+  },
   set: el => {
     const k = el.dataset.k, v = el.value;
     if(k === 'cycle') S.set.cycle = clamp(parseInt(v) || 1, 1, 28);
@@ -3221,7 +3258,7 @@ function healthScore(){
     const inc = avgIncome(3) || cyclePlan(curCycle()).inc, cuotas = sum(debtList(), d => d.pct ? Math.max(+d.pct.minv || 0, d.bal * (+d.pct.pctv || 0) / 100) : d.min);
     const dti = inc ? cuotas / inc : 0;
     f.push({k: 'Deudas', v: clamp(1 - (dti - .1) / .3, 0, 1), d: fmtPct(dti) + ' de tus ingresos en cuotas', tip: 'Ataca primero la deuda con el interés más alto (método avalancha, en Deudas).'});
-    const cs = cards(); let cv = 1, cd = 'sin tarjetas aplazadas';
+    const cs = cards().filter(cardOn); let cv = 1, cd = 'sin tarjetas aplazadas';
     if(cs.length){ const lim = sum(cs, a => +a.lim || 0), debt = sum(cs, a => cardDebt(a)), apl = cs.some(a => a.modo !== 'total' && cardDebt(a) > 0); const util = lim ? debt / lim : 0; cv = clamp(1 - (util - .1) / .6, 0, 1) * (apl ? .5 : 1); cd = fmtPct(util) + ' del límite' + (apl ? ' · aplazada' : ''); }
     f.push({k: 'Tarjetas', v: cv, d: cd, tip: 'Pasa la tarjeta a pago total y deja de aplazar: es la deuda más cara que hay.'});
     const pc = cycleShift(curCycle(), -1), rows = budgetRows(pc).filter(r => r.b > 0);
@@ -3247,7 +3284,7 @@ function calendarHtml(offset = 0){
   const s = base, e = mk(y, m, days), used = new Set();
   const ev = {};
   for(const o of occurrences(addD(s, -12), e)){ if(o.d < s) continue; const mt = matchOcc(o, used); let a = mt ? (o.k === 'g' ? ea(mt) : mt.a) : o.a; if(o.src === 'card'){ const c = accById(o.id); a = mt ? mt.a : c ? cardDueFor(c, o.d) : 0; } if(!(a > 0)) continue; (ev[o.d] ||= []).push({n: o.n, a, k: o.k, paid: !!mt}); }
-  for(const c of cards()) if(c.modo === 'total'){ const ci = cardInfo(c); if(ci.charge >= s && ci.charge <= e && ci.due > 0) (ev[ci.charge] ||= []).push({n: c.n + ' (total)', a: ci.due, k: 't'}); }
+  for(const c of cards()) if(c.modo === 'total' && cardOn(c)){ const ci = cardInfo(c); if(ci.charge >= s && ci.charge <= e && ci.due > 0) (ev[ci.charge] ||= []).push({n: c.n + ' (total)', a: ci.due, k: 't'}); }
   let cells = '';
   for(let i = 1; i < first; i++) cells += '<div class="cal-d empty"></div>';
   for(let d = 1; d <= days; d++){

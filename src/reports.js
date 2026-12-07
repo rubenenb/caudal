@@ -115,7 +115,7 @@ function healthScore(){
     const inc = avgIncome(3) || cyclePlan(curCycle()).inc, cuotas = sum(debtList(), d => d.pct ? Math.max(+d.pct.minv || 0, d.bal * (+d.pct.pctv || 0) / 100) : d.min);
     const dti = inc ? cuotas / inc : 0;
     f.push({k: 'Deudas', v: clamp(1 - (dti - .1) / .3, 0, 1), d: fmtPct(dti) + ' de tus ingresos en cuotas', tip: 'Ataca primero la deuda con el interés más alto (método avalancha, en Deudas).'});
-    const cs = cards(); let cv = 1, cd = 'sin tarjetas aplazadas';
+    const cs = cards().filter(cardOn); let cv = 1, cd = 'sin tarjetas aplazadas';
     if(cs.length){ const lim = sum(cs, a => +a.lim || 0), debt = sum(cs, a => cardDebt(a)), apl = cs.some(a => a.modo !== 'total' && cardDebt(a) > 0); const util = lim ? debt / lim : 0; cv = clamp(1 - (util - .1) / .6, 0, 1) * (apl ? .5 : 1); cd = fmtPct(util) + ' del límite' + (apl ? ' · aplazada' : ''); }
     f.push({k: 'Tarjetas', v: cv, d: cd, tip: 'Pasa la tarjeta a pago total y deja de aplazar: es la deuda más cara que hay.'});
     const pc = cycleShift(curCycle(), -1), rows = budgetRows(pc).filter(r => r.b > 0);
@@ -141,7 +141,7 @@ function calendarHtml(offset = 0){
   const s = base, e = mk(y, m, days), used = new Set();
   const ev = {};
   for(const o of occurrences(addD(s, -12), e)){ if(o.d < s) continue; const mt = matchOcc(o, used); let a = mt ? (o.k === 'g' ? ea(mt) : mt.a) : o.a; if(o.src === 'card'){ const c = accById(o.id); a = mt ? mt.a : c ? cardDueFor(c, o.d) : 0; } if(!(a > 0)) continue; (ev[o.d] ||= []).push({n: o.n, a, k: o.k, paid: !!mt}); }
-  for(const c of cards()) if(c.modo === 'total'){ const ci = cardInfo(c); if(ci.charge >= s && ci.charge <= e && ci.due > 0) (ev[ci.charge] ||= []).push({n: c.n + ' (total)', a: ci.due, k: 't'}); }
+  for(const c of cards()) if(c.modo === 'total' && cardOn(c)){ const ci = cardInfo(c); if(ci.charge >= s && ci.charge <= e && ci.due > 0) (ev[ci.charge] ||= []).push({n: c.n + ' (total)', a: ci.due, k: 't'}); }
   let cells = '';
   for(let i = 1; i < first; i++) cells += '<div class="cal-d empty"></div>';
   for(let d = 1; d <= days; d++){

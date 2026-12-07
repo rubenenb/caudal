@@ -211,8 +211,8 @@ function pgFijos(){
   const cyc = curCycle(), P = cyclePlan(cyc);
   const gs = S.rec.filter(r => r.k === 'g'), is = S.rec.filter(r => r.k === 'i');
   const on = r => r.on !== false;
-  const loans = S.debts.map(L => ({L, li: loanInfo(L)})).filter(x => x.li.cuota > 0);
-  const cardQ = cards().filter(a => a.modo !== 'total').map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > 0);
+  const loans = S.debts.filter(debtOn).map(L => ({L, li: loanInfo(L)})).filter(x => x.li.cuota > 0);
+  const cardQ = cards().filter(a => a.modo !== 'total' && cardOn(a)).map(a => ({a, ci: cardInfo(a)})).filter(x => x.ci.debt > 0);
   const fixM = sum(gs.filter(on), monthlyEq) + sum(loans, x => x.li.cuota) + sum(cardQ, x => x.ci.due);
   const incM = sum(is.filter(on), monthlyEq);
   const subsY = sum(gs.filter(r => on(r) && r.cat === 'sus'), monthlyEq) * 12;

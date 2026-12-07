@@ -119,6 +119,12 @@ const ON = {
   bud: el => { const c = catById(el.dataset.id); if(!c) return; c.b = parseNum(el.value) || 0; save(); },
   extra: el => { UI.extra = Math.max(0, parseNum(el.value) || 0); clearTimeout(ON._et); ON._et = setTimeout(() => { render(); const n = $('[data-on="extra"]'); if(n){ n.focus(); const l = n.value.length; n.setSelectionRange(l, l); } }, 350); },
   sim: el => { UI.sim[el.dataset.id] = +el.value; render(); },
+  dsw: el => {
+    const card = el.dataset.k === 'card', x = card ? accById(el.dataset.id) : debtById(el.dataset.id); if(!x) return;
+    const key = card ? 'doff' : 'off', on = el.checked;
+    snapshot(); if(on) delete x[key]; else x[key] = true; save(); render();
+    toast(`${on ? 'Vuelve a contar en los totales' : 'Ya no cuenta en los totales'}: ${esc(x.n)}.`, {t: 'Deshacer', fn: undo});
+  },
   set: el => {
     const k = el.dataset.k, v = el.value;
     if(k === 'cycle') S.set.cycle = clamp(parseInt(v) || 1, 1, 28);

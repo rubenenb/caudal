@@ -254,6 +254,7 @@ function saveDebt(){
   snapshot();
   const L = debtObj(F);
   const i = S.debts.findIndex(x => x.id === L.id);
+  if(i >= 0 && S.debts[i].off) L.off = true;   // editar no la enciende
   if(i >= 0) S.debts[i] = L; else S.debts.push(L);
   save(); closeSheet(); render(); toast('Deuda guardada.', {t: 'Deshacer', fn: undo});
 }
