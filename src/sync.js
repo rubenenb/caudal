@@ -80,7 +80,7 @@ function ghDiff(){
 function ghErr(kind, msg){ const e = new Error(msg); e.kind = kind; return e; }
 async function ghFetch(method, path, o = {}){
   const cfg = o.cfg || GH;
-  const url = GH_API + '/repos/' + encK(cfg.owner) + '/' + encK(cfg.repo) + (path ? '/contents/' + path.split('/').map(encK).join('/') : '');
+  const url = GH_API + '/repos/' + encK(cfg.owner) + '/' + encK(cfg.repo) + (o.api != null ? o.api : path ? '/contents/' + path.split('/').map(encK).join('/') : '');
   const headers = {Authorization: 'Bearer ' + cfg.token, 'X-GitHub-Api-Version': '2022-11-28', Accept: o.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json'};
   if(o.body) headers['Content-Type'] = 'application/json';
   let r;

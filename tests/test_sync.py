@@ -28,6 +28,8 @@ def gh(dev):
             return route.fulfill(status=204, headers=CORS)
         if request.headers.get('authorization') != 'Bearer ' + TOKEN:
             return route.fulfill(status=401, headers=CORS, body='{"message":"Bad credentials"}')
+        if re.match(r'^/repos/[^/]+/[^/]+/comments$', path): return route.fulfill(status=200, headers=CORS, content_type='application/json', body='[]')   # bandeja de Apple Pay vacía
+        if re.match(r'^/repos/[^/]+/[^/]+/commits$', path): return route.fulfill(status=200, headers=CORS, content_type='application/json', body='[{"sha": "0123456789abcdef0123456789abcdef01234567"}]')
         m = re.match(r'^/repos/([^/]+)/([^/]+)(?:/contents/(.*))?$', path)
         if not m: return route.fulfill(status=404, headers=CORS, body='{}')
         if m.group(2) not in ('caudal-datos', 'pulso-datos'): return route.fulfill(status=404, headers=CORS, body='{}')

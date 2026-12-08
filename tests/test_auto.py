@@ -1,6 +1,6 @@
 """Movimientos que se apuntan solos: fijos, cuotas y cargos de tarjeta al llegar su fecha, y pagos de Apple Pay
 que un atajo del iPhone deja en caudal/inbox/ (GitHub simulado). También la conciliación con el extracto."""
-import base64, gzip, hashlib, json, re, threading, functools, tempfile
+import time, base64, gzip, hashlib, json, re, threading, functools, tempfile
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, unquote
@@ -18,12 +18,28 @@ class Quiet(SimpleHTTPRequestHandler):
 srv = ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(Quiet, directory=str(WEB)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f'http://127.0.0.1:{PORT}/'
-CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, X-GitHub-Api-Version', 'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS'}
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, X-GitHub-Api-Version', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS'}
 
 def gh(route, request):
     u = urlparse(request.url); path = unquote(u.path)
     if request.method == 'OPTIONS': return route.fulfill(status=204, headers=CORS)
     if request.headers.get('authorization') != 'Bearer ' + TOKEN: return route.fulfill(status=401, headers=CORS, body='{}')
+    mc = re.match(r'^/repos/[^/]+/caudal-datos/(commits|comments)(?:/([^/]+))?(/comments)?$', path)
+    if mc:
+        J = lambda st, o: route.fulfill(status=st, headers=CORS, content_type='application/json', body=json.dumps(o))
+        coms = STORE.setdefault('comments', [])
+        if mc.group(1) == 'commits' and not mc.group(2): return J(200, [{'sha': SHA}] if STORE['files'] else [])
+        if mc.group(1) == 'commits' and mc.group(3) and request.method == 'POST':
+            if mc.group(2) != SHA: return J(422, {})
+            STORE['cid'] = STORE.get('cid', 1000) + 1
+            c = {'id': STORE['cid'], 'body': json.loads(request.post_data)['body'], 'created_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+            coms.append(c); return J(201, c)
+        if mc.group(1) == 'comments' and not mc.group(2): return J(200, coms)
+        if mc.group(1) == 'comments' and request.method == 'DELETE':
+            hit = [c for c in coms if str(c['id']) == mc.group(2)]
+            if not hit: return J(404, {})
+            coms.remove(hit[0]); STORE['deletes'] += 1; return route.fulfill(status=204, headers=CORS)
+        return J(405, {})
     m = re.match(r'^/repos/([^/]+)/([^/]+)(?:/contents/(.*))?$', path)
     if not m or m.group(2) != 'caudal-datos': return route.fulfill(status=404, headers=CORS, body='{}')
     cp, files = m.group(3), STORE['files']
@@ -55,6 +71,11 @@ def gh(route, request):
         return route.fulfill(status=200, headers=CORS, content_type='application/json', body='{}')
     return route.fulfill(status=405, headers=CORS, body='{}')
 
+SHA = '0123456789abcdef0123456789abcdef01234567'
+def comment(text, when):
+    """Lo que hace la automatización del iPhone: POST de un comentario de texto"""
+    STORE['cid'] = STORE.get('cid', 1000) + 1
+    STORE.setdefault('comments', []).append({'id': STORE['cid'], 'body': text, 'created_at': when})
 def inbox(name, text):
     """Lo que hace el atajo del iPhone: PUT de un .txt en caudal/inbox/"""
     b = text.encode(); STORE['files']['caudal/inbox/' + name] = {'b': b, 'sha': hashlib.sha1(b).hexdigest()}
@@ -148,6 +169,7 @@ with sync_playwright() as p:
     cb, P = device(b, 'P', mobile=True)
     P.evaluate("S.acc.push({id: 'cc', n: 'Cuenta nómina', type: 'cc', open: 500}, {id: 'bbva', n: 'Visa BBVA', type: 'tc', open: 0, lim: 1500, corte: 1, cargo: 5, modo: 'total', from: 'cc'}); S.set.auto = false; save()")
     connect(P)
+    sync(P)   # la primera vez guarda la dirección para el iPhone y vuelve a sincronizar
     check(P.evaluate("!!GH && GSTAT.st") == 'ok', 'el móvil conecta')
     inbox('ap-20261208-101500.txt', 'importe=12,50 €\ncomercio=MERCADONA\ntarjeta=Visa BBVA')
     inbox('ap-20261208-131000.txt', 'importe=1.234,56 €\ncomercio=Tienda de muebles\ntarjeta=Otra tarjeta')
@@ -171,9 +193,26 @@ with sync_playwright() as p:
     inbox('ap-20261208-210000.txt', 'importe=7,90\ncomercio=Farmacia\ntarjeta=Visa BBVA')
     P.evaluate("ghSync()"); C.evaluate("ghSync()"); P.wait_for_timeout(1500); sync(P); sync(C); sync(P)
     check(P.evaluate("S.tx.filter(t => t.c === 'Farmacia').length") == 1 and C.evaluate("S.tx.filter(t => t.c === 'Farmacia').length") == 1, 'si los dos recogen el mismo pago a la vez, queda uno solo')
+    # ---------- Apple Pay por comentarios (una sola acción en el iPhone) ----------
+    comment('8,40\u00a0€;Panadería;Visa BBVA', '2026-12-09T12:15:00Z')
+    comment('Gasolinera | 45,00 € | Otra tarjeta', '2026-12-09T13:00:00Z')
+    comment('3,20 € Quiosco', '2026-12-09T13:30:00Z')
+    comment('solo texto sin importe', '2026-12-09T14:00:00Z')
+    sync(P); P.wait_for_timeout(900)
+    pan = P.evaluate("S.tx.find(t => t.c === 'Panadería')"); gas = P.evaluate("S.tx.find(t => t.c === 'Gasolinera')"); qui = P.evaluate("S.tx.find(t => t.c === 'Quiosco')")
+    check(pan and pan['a'] == 8.4 and pan['acc'] == 'bbva' and pan['d'] == '2026-12-09' and pan['src'] == 'ap', 'comentario «importe;comercio;tarjeta»: 8,40 € en la Visa BBVA, con la fecha del pago')
+    check(gas and gas['a'] == 45 and gas['acc'] == 'cc', 'también en otro orden y con barras: 45,00 € a la cuenta por defecto')
+    check(qui and qui['a'] == 3.2, 'y sin separadores: «3,20 € Quiosco»')
+    check(not STORE['comments'], 'los comentarios se borran al apuntarlos (también el ilegible)')
+    check('sin importe' in (P.evaluate("(S.set.apBad || {}).t") or ''), 'el ilegible queda avisado en Ajustes')
+    comment('7,00 €;Parking;Visa BBVA', '2026-12-09T15:00:00Z')
+    P.evaluate("ghSync()"); C.evaluate("ghSync()"); P.wait_for_timeout(1500); sync(P); sync(C); sync(P)
+    check(P.evaluate("S.tx.filter(t => t.c === 'Parking').length") == 1 and C.evaluate("S.tx.filter(t => t.c === 'Parking').length") == 1, 'si los dos recogen el mismo comentario a la vez, queda uno solo')
     # asignar una tarjeta a una cuenta
     P.evaluate("location.hash='ajustes'"); P.wait_for_timeout(300)
-    check(P.is_visible('text=Configurar el atajo del iPhone'), 'Ajustes muestra la guía del atajo')
+    check(P.is_visible('text=Configurar el iPhone'), 'Ajustes muestra la guía del iPhone')
+    P.wait_for_timeout(400)
+    check(P.evaluate("[...document.querySelectorAll('[data-act=copy]')].some(b => /\\/commits\\/[0-9a-f]{40}\\/comments$/.test(b.dataset.v))"), 'la guía da la dirección exacta para pegar')
     P.select_option('select[data-card="Otra tarjeta"]', 'cc'); P.wait_for_timeout(100)
     check(P.evaluate("S.set.apMap['Otra tarjeta']") == 'cc', 'se puede asignar cada tarjeta de Wallet a una cuenta')
     # botón de prueba
