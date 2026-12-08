@@ -8,7 +8,7 @@ const GH_API = 'https://api.github.com', GH_DIR = 'caudal';
 const LOCAL_SET = ['theme', 'lastAcc', 'guide', 'lastBackup'];
 const GZ_OK = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
 let GH = null, GHS = null, GH_BUSY = false, GH_AGAIN = false, GH_T = null, GH_APPLYING = false;
-let GSTAT = {st: 'off', msg: '', at: 0};
+let GSTAT = {st: 'off', msg: '', at: 0}, GH_INBOX = false;
 
 function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function lsSet(k, v){ try{ if(v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
@@ -137,6 +137,7 @@ async function ghSync(opts = {}){
       else { const d = ghDiff(); local = Object.assign({}, d.recs); mt = GHS.mt; }
       if(opts.merge && attempt === 0){ for(const p of Object.keys(local)) mt[p] = 1; GHS.dirty = {}; }
       const list = await ghList(GH_DIR);
+      GH_INBOX = list.some(e => e.type === 'dir' && e.name === 'inbox');
       const remote = {}; for(const e of list) if(e.type === 'file' && /\.json\.gz$/.test(e.name)) remote[e.name] = e.sha;
       let changed = false;
       for(const [name, sha] of Object.entries(remote)){
@@ -170,6 +171,7 @@ async function ghSync(opts = {}){
     }
     GHS.last = Date.now(); ghPersist();
     setStat(ok ? 'ok' : 'error', ok ? '' : 'Otro dispositivo estaba guardando a la vez. Se reintentará.');
+    if(ok && typeof apInbox === 'function') setTimeout(apInbox, 0);
   }catch(e){
     console.warn('sync', e);
     setStat(e.kind === 'net' ? 'offline' : 'error', e.message);

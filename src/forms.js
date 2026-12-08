@@ -59,7 +59,7 @@ function saveTx(){
   snapshot();
   const out = {id: t.id || uid(), t: t.t, a: r2(t.t === 'g' && t.refund ? -t.a : t.a), d: t.d, c: t.c, acc: t.acc, ts: t.ts || Date.now(), src: t.src || 'm'};
   if(t.t === 't') out.to = t.to; else out.cat = t.cat || '';
-  for(const k of ['note', 'rec', 'debt', 'apl']) if(t[k]) out[k] = t[k];
+  for(const k of ['note', 'rec', 'debt', 'apl', 'auto', 'prov', 'wal']) if(t[k]) out[k] = t[k];
   if(t.t === 'g' && t.sh != null && !t.refund) out.sh = t.sh;
   const old = S.tx.find(x => x.id === out.id);
   if(old) Object.keys(old).forEach(k => delete old[k]), Object.assign(old, out); else S.tx.push(out);

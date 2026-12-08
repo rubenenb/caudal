@@ -287,21 +287,24 @@ function buildTx(rows){
   for(const t of out){
     const k = key(t); seen[k] = (seen[k] || 0) + 1;
     t._dup = seen[k] <= (have[k] || 0);
-    if(!t._dup && t.t === 't') t._dup = S.tx.some(x => x.t === 't' && x.acc === t.acc && x.to === t.to && Math.abs(x.a - t.a) < .005 && Math.abs(diffD(x.d, t.d)) <= 3);
+    if(!t._dup && t.t === 't') t._dup = S.tx.some(x => x.t === 't' && x.acc === t.acc && x.to === t.to && Math.abs(x.a - t.a) < .005 && Math.abs(diffD(x.d, t.d)) <= 3 && !x.prov);
   }
+  // lo que ya se apuntó solo (Apple Pay, fijos automáticos) se junta con el movimiento del banco
+  const taken = new Set();
+  for(const t of out) if(!t._dup){ const m = provMatch(t, taken); if(m){ t._rec = m.id; t._recSrc = m.src; } }
   return out;
 }
 function renderImport(){
   const P = IMP.info[IMP.primaryIdx], hi = P.hi, hdr = (P.rows[hi] || []).map((h, i) => cellStr(h) || 'Columna ' + (i + 1));
-  const rows = impRows(), txs = buildTx(rows), ok = txs.filter(t => !t._dup);
-  const bad = rows.filter(r => r.bad).length, dup = txs.length - ok.length, unc = ok.filter(t => t.t !== 't' && !t.cat).length;
+  const rows = impRows(), txs = buildTx(rows), ok = txs.filter(t => !t._dup && !t._rec), joined = txs.filter(t => t._rec).length;
+  const bad = rows.filter(r => r.bad).length, dup = txs.length - ok.length - joined, unc = ok.filter(t => t.t !== 't' && !t.cat).length;
   const colSel = (k, label, opt) => `<label class="field"><span>${label}</span><select class="inp sm" data-on="imp-col" data-k="${k}">${opt ? '<option value="-1">— ninguna —</option>' : ''}${hdr.map((h, i) => `<option value="${i}" ${IMP.cols[k] === i ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>`;
   const sheetsHtml = IMP.info.length > 1 ? `<div class="field"><span>Hojas a importar</span><div class="sheetlist">${IMP.info.map((s, i) => `<label class="check" style="margin:2px 0"><input type="checkbox" data-on="imp-sheet" data-i="${i}" ${IMP.sel[i] ? 'checked' : ''}> ${esc(s.name)} <span class="dim">(${Math.max(0, s.rows.length - (s.hi >= 0 ? s.hi + 1 : 1))})</span></label>`).join('')}</div></div>` : '';
   const twoCols = IMP.cols.a < 0;
   const accSel = `<select class="inp sm" data-on="imp-acc">${S.acc.filter(a => !a.arch).map(a => `<option value="${a.id}" ${IMP.acc === a.id ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}<option value="_new" ${IMP.acc === '_new' ? 'selected' : ''}>+ Crear cuenta nueva</option></select>`;
   const avs = IMP.cols.acc >= 0 ? accValues(rows) : [];
   const accMapHtml = avs.length ? `<div class="field" style="margin-top:4px"><span>Cada valor de «${esc(hdr[IMP.cols.acc])}» va a la cuenta…</span>${avs.slice(0, 12).map(([v, n]) => `<div class="kv" style="align-items:center"><span>${esc(v)} <span class="dim">(${n})</span></span><select class="inp sm" style="max-width:230px" data-on="imp-accmap" data-v="${esc(v)}"><option value="_def">La de arriba</option>${S.acc.filter(a => !a.arch).map(a => `<option value="${a.id}" ${IMP.accMap[v] === a.id ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}</select></div>`).join('')}</div>` : '';
-  const prev = txs.slice(0, 12).map(t => `<tr style="${t._dup ? 'opacity:.45' : ''}"><td>${shortDate(t.d)} ${t.d.slice(0, 4)}</td><td style="text-align:left">${esc(t.c)}</td><td>${t.t === 'g' ? (t.a < 0 ? '+' + fmt2(-t.a) : '−' + fmt2(t.a)) : t.t === 'i' ? '+' + fmt2(t.a) : fmt2(t.a)}</td><td style="text-align:left">${t._dup ? 'duplicado' : t.t === 't' ? 'Traspaso → ' + esc(accName(t.to)) : t.t === 'g' && t.a < 0 ? 'Devolución · ' + esc(catName(t.cat)) : esc(catName(t.cat))}</td></tr>`).join('');
+  const prev = txs.slice(0, 12).map(t => `<tr style="${t._dup ? 'opacity:.45' : ''}"><td>${shortDate(t.d)} ${t.d.slice(0, 4)}</td><td style="text-align:left">${esc(t.c)}</td><td>${t.t === 'g' ? (t.a < 0 ? '+' + fmt2(-t.a) : '−' + fmt2(t.a)) : t.t === 'i' ? '+' + fmt2(t.a) : fmt2(t.a)}</td><td style="text-align:left">${t._dup ? 'duplicado' : t._rec ? (t._recSrc === 'ap' ? 'ya apuntado con Apple Pay' : 'ya apuntado solo') + ' · se junta' : t.t === 't' ? 'Traspaso → ' + esc(accName(t.to)) : t.t === 'g' && t.a < 0 ? 'Devolución · ' + esc(catName(t.cat)) : esc(catName(t.cat))}</td></tr>`).join('');
   const body = `${sheetsHtml}
     <div class="map-grid">${colSel('d', 'Fecha')}${colSel('c', 'Concepto')}${twoCols ? colSel('out', 'Cargos', true) + colSel('in', 'Abonos', true) : colSel('a', 'Importe')}${colSel('acc', 'Cuenta / modo de pago', true)}${colSel('cat', 'Categoría', true)}${colSel('apl', 'Aplazable', true)}</div>
     <div class="row" style="align-items:end">
@@ -310,12 +313,12 @@ function renderImport(){
     </div>
     ${IMP.acc === '_new' ? `<div class="row"><label class="field"><span>Nombre de la cuenta nueva</span><input class="inp sm" data-on="imp-newname" value="${esc(IMP.newName)}"></label><label class="field"><span>Tipo</span><select class="inp sm" data-on="imp-newtype">${Object.entries(ACC_TYPES).map(([k, n]) => `<option value="${k}" ${IMP.newType === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>` : ''}
     ${accMapHtml}
-    <div class="sum-line"><span><b>${ok.length}</b> nuevos</span><span><b>${dup}</b> ya estaban</span><span><b class="${unc ? 'warnc' : ''}">${unc}</b> sin categoría</span>${bad ? `<span><b>${bad}</b> filas ignoradas</span>` : ''}</div>
+    <div class="sum-line"><span><b>${ok.length}</b> nuevos</span><span><b>${dup}</b> ya estaban</span>${joined ? `<span><b>${joined}</b> se juntan con lo apuntado solo</span>` : ''}<span><b class="${unc ? 'warnc' : ''}">${unc}</b> sin categoría</span>${bad ? `<span><b>${bad}</b> filas ignoradas</span>` : ''}</div>
     <div class="tbl-wrap imp-prev" style="max-height:300px"><table class="tbl"><thead><tr><th>Fecha</th><th style="text-align:left">Concepto</th><th>Importe</th><th style="text-align:left">Queda como</th></tr></thead><tbody>${prev}</tbody></table></div>
     ${txs.length > 12 ? `<div class="sec-note">Vista previa de 12 de ${txs.length}.</div>` : ''}`;
   const el = sheetEl();
-  if(el && el.dataset.imp){ $('.sh-b', el).innerHTML = body; $('.sh-f .btn.pri', el.parentElement).textContent = `Importar ${ok.length}`; $('.sh-f .btn.pri', el.parentElement).disabled = !ok.length; return; }
-  openSheet({title: 'Importar · ' + esc(IMP.fileName), wide: true, body, foot: `<span class="sp"></span><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="imp-go" ${ok.length ? '' : 'disabled'}>Importar ${ok.length}</button>`});
+  if(el && el.dataset.imp){ $('.sh-b', el).innerHTML = body; $('.sh-f .btn.pri', el.parentElement).textContent = `Importar ${ok.length + joined}`; $('.sh-f .btn.pri', el.parentElement).disabled = !(ok.length + joined); return; }
+  openSheet({title: 'Importar · ' + esc(IMP.fileName), wide: true, body, foot: `<span class="sp"></span><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="imp-go" ${ok.length + joined ? '' : 'disabled'}>Importar ${ok.length + joined}</button>`});
   sheetEl().dataset.imp = '1';
 }
 Object.assign(ON, {
@@ -332,8 +335,12 @@ Object.assign(ACT, {
   'imp-go': () => {
     snapshot();
     if(IMP.acc === '_new'){ const a = {id: uid(), n: IMP.newName || 'Cuenta importada', type: IMP.newType, open: 0}; if(a.type === 'tc') Object.assign(a, {modo: 'total', corte: 20, cargo: 5, from: (mainAcc() || {}).id, kw: ''}); S.acc.push(a); IMP.acc = a.id; }
-    const txs = buildTx(impRows()).filter(t => !t._dup);
-    for(const t of txs){ delete t._dup; S.tx.push(t); }
+    const all = buildTx(impRows()).filter(t => !t._dup);
+    let joined = 0;
+    const txs = all.filter(t => {
+      if(t._rec){ const x = S.tx.find(y => y.id === t._rec); if(x){ provMerge(x, t); joined++; return false; } }
+      delete t._dup; delete t._rec; delete t._recSrc; S.tx.push(t); return true;
+    });
     const P = IMP.info[IMP.primaryIdx];
     if(P.sig) S.imp[P.sig] = {cols: IMP.cols, sign: IMP.sign, acc: IMP.acc, accMap: IMP.accMap};
     if(S.demo){ S.demo = false; }
@@ -341,6 +348,6 @@ Object.assign(ACT, {
     const unc = txs.filter(t => t.t !== 't' && !t.cat).length, last = txs.reduce((m, t) => t.d > m ? t.d : m, '');
     UI.cyc = last && cycleOf(last).s !== curCycle().s ? cycleOf(last).s : null; UI.fCat = ''; UI.q = '';
     go('movimientos');
-    toast(`${txs.length} movimientos importados${unc ? `, ${unc} sin categoría` : ''}.`, unc ? {t: 'Clasificar', fn: () => ACT['filter-uncat']()} : {t: 'Deshacer', fn: undo}, 7000);
+    toast(`${txs.length} movimientos importados${joined ? `, ${joined} juntados con lo que ya estaba apuntado` : ''}${unc ? `, ${unc} sin categoría` : ''}.`, unc ? {t: 'Clasificar', fn: () => ACT['filter-uncat']()} : {t: 'Deshacer', fn: undo}, 7000);
   },
 });

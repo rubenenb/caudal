@@ -25,7 +25,7 @@ const ACT = {
   'tx-type': el => { readTxForm(); FORM.t.t = el.dataset.v; if(FORM.t.t === 'i' ? catGroup(FORM.t.cat) !== 'ing' : catGroup(FORM.t.cat) === 'ing') FORM.t.cat = ''; $('.sh-b', sheetEl()).innerHTML = txBody(); },
   'tx-cat': el => { FORM.t.cat = FORM.t.cat === el.dataset.id ? '' : el.dataset.id; FORM.catTouched = true; $$('#f-cats button', sheetEl()).forEach(b => b.classList.toggle('on', b.dataset.id === FORM.t.cat)); },
   'tx-save': () => saveTx(),
-  'tx-del': () => { snapshot(); S.tx = S.tx.filter(x => x.id !== FORM.t.id); save(); closeSheet(); render(); toast('Movimiento borrado.', {t: 'Deshacer', fn: undo}); },
+  'tx-del': () => { snapshot(); autoForget(S.tx.find(x => x.id === FORM.t.id)); S.tx = S.tx.filter(x => x.id !== FORM.t.id); save(); closeSheet(); render(); toast('Movimiento borrado.', {t: 'Deshacer', fn: undo}); },
   'pick-cat': (el, e) => { e.stopPropagation(); pickCat(el.dataset.id); },
   'set-cat': el => setCat(el.dataset.id, el.dataset.cat),
   'card-pay': el => { const a = accById(el.dataset.id), ci = cardInfo(a); txForm(null, {t: 't', a: ci.due || '', acc: a.from || (mainAcc() || {}).id, to: a.id, c: 'Pago ' + a.n}); },

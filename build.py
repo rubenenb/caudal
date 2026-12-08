@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 SRC = ROOT / 'src'
 FONTS = SRC / 'fonts'
-ORDER = ['core.js', 'calc.js', 'ui.js', 'pages1.js', 'pages2.js', 'forms.js', 'actions.js', 'importer.js', 'invest.js', 'reports.js', 'demo.js', 'sync.js']
+ORDER = ['core.js', 'calc.js', 'ui.js', 'pages1.js', 'pages2.js', 'forms.js', 'actions.js', 'importer.js', 'invest.js', 'reports.js', 'demo.js', 'sync.js', 'auto.js']
 
 def font(family, path, weight):
     b64 = base64.b64encode((FONTS / path).read_bytes()).decode()

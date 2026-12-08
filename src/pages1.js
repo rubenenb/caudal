@@ -136,7 +136,7 @@ function txRow(t){
     sub = `${chip} · ${esc(accName(t.acc))}${t.note ? ' · ' + esc(t.note) : ''}${t.apl ? '<span class="tag">aplazable</span>' : ''}`;
     amt = t.t === 'i' ? `<div class="amt pos">+${fmt(t.a)}</div>` : `<div class="amt">${t.a < 0 ? '+' + fmt(-t.a) + '<small>devolución</small>' : '−' + fmt(t.a) + (t.sh != null ? `<small>tu parte ${fmt(ea(t))}</small>` : '')}</div>`;
   }
-  return `<div class="li click" data-act="tx-edit" data-id="${t.id}">${dotFor(t.cat, t)}<div class="main-t"><div class="t1" title="${esc(t.c)}">${esc(prettyC(t.c) || '(sin concepto)')}${t.rec || t.debt ? '<span class="tag">fijo</span>' : ''}${t.sh != null ? '<span class="tag">compartido</span>' : ''}${t.nr ? '<span class="tag nr">nuevo</span>' : ''}</div><div class="t2">${sub}</div></div>${amt}</div>`;
+  return `<div class="li click" data-act="tx-edit" data-id="${t.id}">${dotFor(t.cat, t)}<div class="main-t"><div class="t1" title="${esc(t.c)}">${esc(prettyC(t.c) || '(sin concepto)')}${t.src === 'ap' || t.wal ? '<span class="tag">Apple Pay</span>' : t.src === 'auto' ? '<span class="tag">automático</span>' : t.rec || t.debt ? '<span class="tag">fijo</span>' : ''}${t.sh != null ? '<span class="tag">compartido</span>' : ''}${t.nr ? '<span class="tag nr">nuevo</span>' : ''}</div><div class="t2">${sub}</div></div>${amt}</div>`;
 }
 function catOptions(sel, withIncome = true, only){
   let h = '';
